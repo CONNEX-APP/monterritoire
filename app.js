@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.1.0-essai';
+const APP_VERSION = '0.1.1-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -932,7 +932,7 @@ function texteAbonnement() {
 function debutChoixLots() {
   fermerSheet(); fermerFiche();
   if (!owner) { toast('Seul le propriétaire de la terre choisit les lots.'); return; }
-  pickLots = true; lotsOn = true; renderData(); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num', 'coins'], true);
+  pickLots = true; lotsOn = true; renderData(); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num'], true); setLayerVis(['coins'], false);
   if (map.getLayer('lots-fill')) map.setPaintProperty('lots-fill', 'fill-opacity', ['case', ['==', ['get', 'choisi'], true], 0.3, 0.05]);
   outilUI(cadastre ? 'Touche les lots de ta terre (jaune = choisi). Pas là ? Déplace la carte puis CHARGER ICI.'
     : 'Trouve ta terre (zoome sur la carte ou cherche un n° de lot), puis CHARGER ICI.', {});
@@ -981,7 +981,7 @@ function toggleLot(lot) {
   if (pickLots) $('outil-txt').textContent = terre.lots.length + ' lot(s) choisi(s) : ' + terre.lots.join(', ');
 }
 function finChoixLots() {
-  pickLots = false; $('outil').hidden = true;
+  pickLots = false; $('outil').hidden = true; setLayerVis(['coins'], lotsOn);
   if (map.getLayer('lots-fill')) map.setPaintProperty('lots-fill', 'fill-opacity', ['case', ['==', ['get', 'choisi'], true], 0.10, 0.0]);
   buildRings();
   if (terre.lots.length && rings.length) {
