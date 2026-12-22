@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.1.1-essai';
+const APP_VERSION = '0.1.3-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -721,6 +721,7 @@ function menu() {
   const syncTxt = !navigator.onLine ? 'Hors ligne : les changements partiront au retour du réseau.' : (store.get('dirty') ? 'Modifications à envoyer' : 'À jour' + (derniereSync ? ' · ' + new Date(derniereSync).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) : ''));
   const roleTxt = { proprio: 'Propriétaire', editeur: 'Invité · peut ajouter et modifier', lecteur: 'Invité · lecture seulement' }[role] || '';
   sheet('<h2>MENU</h2>' +
+    '<button class="btn avis-btn" id="m-avis">💡 DEMANDER UNE FONCTION / DONNER MON AVIS</button>' +
     '<h4>TERRE</h4><p class="small"><b>' + esc(terre.nom || (terreRow && terreRow.nom) || '') + '</b> · ' + roleTxt + '<br>' + syncTxt + '</p>' +
     '<div class="row"><button class="btn ghost" id="m-terres">MES TERRES</button>' + (owner ? '<button class="btn ghost" id="m-part">PARTAGER</button>' : '') + '<button class="btn ghost" id="m-sync">SYNCHRONISER</button></div>' +
     (owner ? '<div class="row"><button class="btn ghost" id="m-lots">CHOISIR LES LOTS</button><button class="btn ghost" id="m-nom">RENOMMER</button></div>' : '') +
@@ -745,11 +746,37 @@ function menu() {
   bind('m-recal0', () => { if (confirm('Remettre les lignes à leur position du cadastre ?')) { terre.points.forEach((p) => { if (p.recaler) { p.recaler = false; p.maj = nowIso(); } }); saveTerre(); menu(); } });
   bind('m-exp', () => telechargerFichier('terre.json', JSON.stringify(terre, null, 1)));
   bind('m-imp', importer);
-  bind('m-abo', () => sheet('<h2>ABONNEMENT</h2><p>' + texteAbonnement() + '</p><div class="note">Modèle d\'essai : le paiement est en <b>mode test</b>. Aucune carte n\'est demandée et aucun montant n\'est prélevé. Le paiement réel (5 $/mois après 3 mois gratuits) sera branché avant le lancement.</div><div class="row"><button class="btn ghost" id="ab-x">RETOUR</button></div>'));
+  bind('m-abo', () => sheet('<h2>ABONNEMENT</h2><p>' + texteAbonnement() + '</p><div class="note">Modèle d\'essai : le paiement est en <b>mode test</b>. Aucune carte n\'est demandée et aucun montant n\'est prélevé. Le paiement réel (20 $/an après 10 jours gratuits) sera branché avant le lancement.</div><div class="row"><button class="btn ghost" id="ab-x">RETOUR</button></div>'));
   bind('m-mod', () => sheet('<h2>MODULES À VENIR</h2><p class="small muted">Offerts en option, en plus de l\'abonnement de base.</p>' +
     ['🌳 Inventaire des essences et volumes de bois', '🦌 Plan de chasse : postes, observations, récoltes', '📷 Caméras de chasse : photos sur la carte', '🪓 Travaux forestiers : coupes, plantations, entretien de chemins', '👨‍👩‍👧 Partage famille et chasseurs invités avancé'].map((t) => '<div class="item"><div class="t"><b>' + t + '</b></div></div>').join('') +
     '<div class="row"><button class="btn ghost" id="ab-x">RETOUR</button></div>'));
   bind('m-out', deconnexion);
+  bind('m-avis', () => formAvis());
+}
+const TYPES_AVIS = { nouvelle: '✨ Demander une nouvelle fonction', modifier: '🔧 Modifier une fonction existante', probleme: '🐞 Signaler un problème', commentaire: '💬 Commentaire général' };
+const FONCTIONS = ['Carte / satellite', 'Lignes de lots / cadastre', 'Trouver la ligne / boussole', 'Points (caches, salines, caméras…)', 'Zones d\'essences', 'Lignes (sentiers, ruisseaux…)', 'Hors ligne', 'Partage / invités', 'Mes terres', 'Connexion / compte', 'Abonnement', 'Autre'];
+function formAvis(type = 'nouvelle') {
+  sheet('<h2>TON AVIS</h2><p class="small muted">Tu testes MonTerritoire avant tout le monde : dis-nous ce qui manque ou ce qui devrait marcher autrement. On lit tout.</p>' +
+    '<label class="f">QUOI ?</label><select id="v-type">' + Object.entries(TYPES_AVIS).map(([k, t]) => '<option value="' + k + '"' + (k === type ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
+    '<div id="v-fwrap"><label class="f">QUELLE FONCTION ?</label><select id="v-fonc">' + FONCTIONS.map((f) => '<option>' + esc(f) + '</option>').join('') + '</select></div>' +
+    '<label class="f" id="v-lbl">DÉCRIS TON IDÉE</label><textarea id="v-txt" rows="5" placeholder=""></textarea>' +
+    '<div class="row"><button class="btn" id="v-ok">ENVOYER</button><button class="btn ghost" id="v-x">ANNULER</button></div><div id="v-mes"></div>');
+  const maj = () => { const t = $('v-type').value;
+    $('v-fwrap').hidden = t === 'nouvelle' || t === 'commentaire';
+    $('v-lbl').textContent = { nouvelle: 'DÉCRIS LA FONCTION QUE TU VOUDRAIS', modifier: 'QU\'EST-CE QUI DEVRAIT CHANGER ?', probleme: 'QU\'EST-CE QUI S\'EST PASSÉ ?', commentaire: 'TON COMMENTAIRE' }[t];
+    $('v-txt').placeholder = { nouvelle: 'ex. Pouvoir noter mes observations de chevreuils avec la date et l\'heure', modifier: 'ex. La flèche de la boussole devrait être plus grosse', probleme: 'ex. Quand je touche ENREGISTRER, rien ne se passe', commentaire: '' }[t]; };
+  $('v-type').onchange = maj; maj();
+  bind('v-x', menu);
+  bind('v-ok', async () => {
+    const texte = $('v-txt').value.trim(); if (texte.length < 5) { toast('Écris quelques mots.'); return; }
+    if (!navigator.onLine) { toast('Pas de réseau : réessaie quand tu auras du signal.'); return; }
+    const t = $('v-type').value;
+    const { error } = await sb.from('avis').insert({ user_id: user.id, terre_id: terreId, type: t, fonction: $('v-fwrap').hidden ? null : $('v-fonc').value,
+      texte, appareil: navigator.userAgent.slice(0, 200), version: APP_VERSION });
+    if (error) { toast('Envoi impossible : ' + error.message, 4000); return; }
+    sheet('<h2>MERCI ! 🙌</h2><p>Ton message est bien reçu. Il nous aide à bâtir MonTerritoire.</p><div class="row"><button class="btn" id="v-encore">EN ENVOYER UN AUTRE</button><button class="btn ghost" id="ab-x">FERMER</button></div>');
+    bind('v-encore', () => formAvis());
+  });
 }
 function telechargerFichier(nom, txt) {
   const blob = new Blob([txt], { type: 'application/json' });
@@ -846,7 +873,7 @@ function ecranConnexion(msg) {
   const el = $('login'); el.hidden = false;
   el.innerHTML = '<div class="lg-box"><img src="icons/logo.png" alt=""><h1>MonTerritoire</h1>' +
     '<p>La carte de ta terre à bois, même sans réseau : lignes de lots, boussole « trouver la ligne », caches, salines, sentiers et peuplements, partagés avec ta famille et tes chasseurs.</p>' +
-    '<p class="lg-prix"><b>3 mois gratuits</b>, ensuite 5 $/mois · <span>modèle d\'essai : aucun paiement réel</span></p>' +
+    '<p class="lg-prix"><b>10 jours gratuits</b>, ensuite 20 $/an · <span>modèle d\'essai : aucun paiement réel</span></p>' +
     (msg ? '<p class="lg-err">' + esc(msg) + '</p>' : '') +
     '<button class="btn lg-google" id="lg-go"><span class="g">G</span> SE CONNECTER AVEC GOOGLE</button>' +
     '<p class="small muted">' + AVIS + '</p><p class="small muted">Un produit Connex · version ' + APP_VERSION + '</p></div>';
@@ -921,11 +948,11 @@ async function menuPartage() {
     await sb.from('membres').delete().eq('terre_id', terreId).eq('email', b.dataset.del); menuPartage(); }; });
 }
 function texteAbonnement() {
-  if (!abonnement) return 'Essai gratuit de 3 mois, ensuite 5 $/mois.';
+  if (!abonnement) return 'Essai gratuit de 10 jours, ensuite 20 $/an.';
   const fin = new Date(abonnement.fin_essai), j = Math.ceil((fin - Date.now()) / 86400000);
   const d = fin.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' });
-  if (abonnement.statut === 'actif') return 'Abonnement actif · 5 $/mois' + (abonnement.mode_test ? ' (mode test)' : '');
-  return j > 0 ? 'Essai gratuit : encore <b>' + j + ' jours</b> (jusqu\'au ' + d + '). Ensuite 5 $/mois.' : 'Essai terminé le ' + d + '.';
+  if (abonnement.statut === 'actif') return 'Abonnement actif · 20 $/an' + (abonnement.mode_test ? ' (mode test)' : '');
+  return j > 0 ? 'Essai gratuit : encore <b>' + j + ' jours</b> (jusqu\'au ' + d + '). Ensuite 20 $/an.' : 'Essai terminé le ' + d + '.';
 }
 
 /* ---------- Choix des lots ---------- */

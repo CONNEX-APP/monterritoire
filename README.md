@@ -6,7 +6,7 @@ zones d'essences, lignes (sentiers, ruisseaux), carte hors ligne, comptes Google
 
 - Serveur : Supabase (projet « monterritoire », région Canada), règles de sécurité par ligne.
 - Basée sur « La Terre à bois » (CONNEX-APP/terre-a-bois).
-- Modèle d'essai : 3 mois gratuits puis 5 $/mois, paiement en mode test seulement.
+- Modèle d'essai : 10 jours gratuits puis 20 $/an, paiement en mode test seulement.
 
 Le plan cadastral illustre les limites des lots, il ne les détermine pas : seul un arpenteur-géomètre les fixe.
 
