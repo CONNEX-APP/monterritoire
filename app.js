@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.1.3-essai';
+const APP_VERSION = '0.1.4-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -962,9 +962,9 @@ function debutChoixLots() {
   pickLots = true; lotsOn = true; renderData(); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num'], true); setLayerVis(['coins'], false);
   if (map.getLayer('lots-fill')) map.setPaintProperty('lots-fill', 'fill-opacity', ['case', ['==', ['get', 'choisi'], true], 0.3, 0.05]);
   outilUI(cadastre ? 'Touche les lots de ta terre (jaune = choisi). Pas là ? Déplace la carte puis CHARGER ICI.'
-    : 'Trouve ta terre (zoome sur la carte ou cherche un n° de lot), puis CHARGER ICI.', {});
+    : 'Trouve ta terre : 🔎 CHERCHER (adresse, lac, municipalité ou n° de lot) ou zoome sur la carte, puis CHARGER ICI.', {});
   $('o-walk').textContent = '⬇ CHARGER ICI'; $('o-walk').onclick = chargerIci;
-  $('o-undo').textContent = '🔎 N° DE LOT'; $('o-undo').onclick = chercherLot;
+  $('o-undo').textContent = '🔎 CHERCHER'; $('o-undo').onclick = () => rechercher();
   $('o-ok').onclick = finChoixLots; $('o-cancel').onclick = finChoixLots;
   if (terre.lots.length || zone) fitZone();
 }
@@ -985,8 +985,48 @@ async function chargerIci() {
   toast(recu.features.length + ' lots chargés : touche ceux de ta terre.', 3500);
   $('outil-txt').textContent = 'Touche les lots de ta terre (jaune = choisi). ' + (terre.lots.length ? terre.lots.length + ' choisi(s).' : '');
 }
-async function chercherLot() {
-  const n = prompt('Numéro de lot (ex. 1 234 567) :'); if (!n) return;
+/* Recherche : adresse, lac, rang, municipalité (OpenStreetMap / Nominatim) ou numéro de lot (cadastre) */
+const GEOCODE = 'https://nominatim.openstreetmap.org/search';
+const TYPES_LIEU = { water: 'Lac / plan d\'eau', lake: 'Lac', reservoir: 'Réservoir', river: 'Rivière', stream: 'Ruisseau', village: 'Village', town: 'Ville', city: 'Ville', hamlet: 'Hameau',
+  municipality: 'Municipalité', house: 'Adresse', residential: 'Rue', road: 'Chemin / rang', track: 'Chemin forestier', unclassified: 'Chemin / rang', tertiary: 'Route', secondary: 'Route', primary: 'Route',
+  peak: 'Montagne', locality: 'Lieu-dit', island: 'Île', administrative: 'Municipalité / région' };
+function rechercher(q0 = '') {
+  sheet('<h2>CHERCHER</h2><p class="small muted">Une adresse, un lac, un rang, une municipalité… ou un numéro de lot.</p>' +
+    '<form id="r-form" class="r-form"><input id="r-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="ex. Lac Bouchard, Saint-Michel-des-Saints" value="' + esc(q0) + '"><button class="btn" id="r-go" type="submit">🔎</button></form>' +
+    '<div id="r-res"></div>');
+  const inp = $('r-q'); setTimeout(() => inp.focus(), 50);
+  $('r-form').onsubmit = (e) => { e.preventDefault(); lancerRecherche(inp.value.trim()); };
+  if (q0) lancerRecherche(q0);
+}
+async function lancerRecherche(q) {
+  const res = $('r-res'); if (!q) return;
+  if (!navigator.onLine) { res.innerHTML = '<p class="muted small">Il faut du réseau pour chercher.</p>'; return; }
+  const chiffres = q.replace(/[\s-]/g, '');
+  if (/^\d{5,9}$/.test(chiffres)) { fermerSheet(); chercherLot(chiffres); return; }
+  res.innerHTML = '<p class="muted small">Recherche…</p>';
+  try {
+    const p = new URLSearchParams({ q, format: 'jsonv2', countrycodes: 'ca', viewbox: QC_BOUNDS[0] + ',' + QC_BOUNDS[3] + ',' + QC_BOUNDS[2] + ',' + QC_BOUNDS[1], bounded: '1', limit: '8', 'accept-language': 'fr', addressdetails: '0' });
+    const j = await (await fetch(GEOCODE + '?' + p.toString())).json();
+    if (!j.length) { res.innerHTML = '<p class="muted small">Rien trouvé. Essaie avec le nom de la municipalité (ex. « Lac Bouchard, Saint-Zénon »).</p>'; return; }
+    res.innerHTML = j.map((r, i) => { const parts = r.display_name.split(', ');
+      return '<div class="item" data-i="' + i + '"><span>' + (/water|lake|river|stream|reservoir/.test(r.type) ? '💧' : r.category === 'highway' ? '🛣️' : r.category === 'place' || r.type === 'administrative' ? '📍' : '🏠') + '</span><div class="t"><b>' + esc(parts.slice(0, 2).join(', ')) + '</b><span>' +
+        esc((TYPES_LIEU[r.type] ? TYPES_LIEU[r.type] + ' · ' : '') + parts.slice(2, 5).join(', ')) + '</span></div></div>'; }).join('') +
+      '<p class="small muted">Recherche © OpenStreetMap</p>';
+    res.querySelectorAll('.item').forEach((it) => { it.onclick = () => allerA(j[+it.dataset.i]); });
+  } catch (e) { res.innerHTML = '<p class="muted small">La recherche ne répond pas pour l\'instant. Réessaie dans un moment.</p>'; }
+}
+function allerA(r) {
+  fermerSheet();
+  const b = r.boundingbox.map(Number); // [sud, nord, ouest, est]
+  map.fitBounds([[b[2], b[0]], [b[3], b[1]]], { padding: 40, maxZoom: 16, duration: 800 });
+  map.once('moveend', () => {
+    if (!pickLots) return;
+    if (map.getZoom() >= 13.5) setTimeout(chargerIci, 300);
+    else toast('Zoome sur ta terre, puis touche CHARGER ICI.', 3500);
+  });
+}
+async function chercherLot(n) {
+  if (!n) { rechercher(); return; }
   const brut = n.replace(/\D/g, ''); if (brut.length < 5) { toast('Numéro de lot invalide.'); return; }
   const avecEsp = brut.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const q = new URLSearchParams({ where: "NO_LOT IN ('" + brut + "','" + avecEsp + "')", outFields: 'NO_LOT', returnGeometry: 'true', outSR: '4326', f: 'geojson' });
@@ -1209,6 +1249,7 @@ async function boot() {
   $('b-lots').onclick = () => { lotsOn = !lotsOn; $('b-lots').classList.toggle('on', lotsOn); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num', 'coins', 'voisins-fill', 'voisins-halo', 'voisins-ligne'], lotsOn); };
   $('b-ess').onclick = () => { essOn = !essOn; $('b-ess').classList.toggle('on', essOn); setLayerVis(['ess-fill', 'ess-ligne', 'ess-nom'], essOn); };
   $('b-zone').onclick = fitZone;
+  $('b-cherche').onclick = () => rechercher();
   $('b-loc').onclick = () => {
     follow = !follow; $('b-loc').classList.toggle('on', follow); startGps();
     if (follow && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 16.5) }); else if (follow) toast('Recherche du GPS…');
@@ -1228,7 +1269,7 @@ async function boot() {
 
   if (owner && !terre.lots.length) {
     setTimeout(() => { sheet('<h2>BIENVENUE 👋</h2><p>Première étape : trouver ta terre sur la carte et choisir tes lots du cadastre.</p>' +
-      '<p class="small muted">Zoome sur ta terre (vue satellite) ou cherche un numéro de lot, puis touche « CHARGER ICI » et sélectionne tes lots.</p><div class="note">' + AVIS + '</div>' +
+      '<p class="small muted">Cherche une adresse, un lac, une municipalité ou un numéro de lot (🔎), ou zoome sur ta terre, puis touche « CHARGER ICI » et sélectionne tes lots.</p><div class="note">' + AVIS + '</div>' +
       '<div class="row"><button class="btn" id="bv-go">CHOISIR MES LOTS</button></div>'); bind('bv-go', debutChoixLots); }, 700);
   } else if (!cadastre) toast(navigator.onLine ? 'Impossible de charger le cadastre pour l\'instant.' : 'Hors ligne : ouvre l\'app une fois avec du réseau pour charger les lots.', 4500);
   else if (!store.get('horsLigne')) setTimeout(() => toast('Astuce : MENU → Télécharger la terre hors ligne avant d\'aller en forêt.', 4500), 1500);

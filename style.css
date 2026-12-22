@@ -129,3 +129,4 @@ textarea { min-height: 70px; resize: vertical; }
 .titre { min-width: 0; } .titre b, .titre span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .titre b { font-size: 18px; } #statut { flex-shrink: 0; }
 .avis-btn { width: 100%; margin: 4px 0 6px; background: var(--vert-c); border-color: var(--vert-c); }
+.r-form { display: flex; gap: 8px; margin: 10px 0; } .r-form input { flex: 1; } .r-form .btn { flex: 0 0 56px; }
