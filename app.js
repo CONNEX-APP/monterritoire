@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.1.5-essai';
+const APP_VERSION = '0.1.6-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -61,7 +61,7 @@ const LIGNES = {
 /* ---------- Outils ---------- */
 const $ = (id) => document.getElementById(id);
 // clés par terre (cadastre, données, file d'envoi) : 'mt.<terre>.<clé>'
-const PAR_TERRE = ['terre', 'cadastre', 'dirty', 'envoye', 'metaEnvoye', 'horsLigne', 'tileTemplate'];
+const PAR_TERRE = ['terre', 'cadastre', 'baux', 'dirty', 'envoye', 'metaEnvoye', 'horsLigne', 'tileTemplate'];
 const K = (k) => 'mt.' + (PAR_TERRE.includes(k) && terreId ? terreId + '.' : '') + k;
 const store = {
   get: (k, d = null) => { try { const v = localStorage.getItem(K(k)); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -141,7 +141,7 @@ let suivi = null;         // { ri, dir } : ligne suivie
 let outil = null;         // dessin en cours
 let pickLots = false;     // mode choix des lots
 
-const VIDE = () => ({ version: 1, nom: '', maj: null, metaMaj: '', lots: [], voisins: [], decalage: [0, 0], points: [], lignes: [], zones: [], supprimes: {} });
+const VIDE = () => ({ version: 1, nom: '', maj: null, metaMaj: '', lots: [], voisins: [], baux: [], decalage: [0, 0], points: [], lignes: [], zones: [], supprimes: {} });
 const nowIso = () => new Date().toISOString();
 const moi = () => (user ? user.id : 'hors-ligne');
 const visible = (p) => p.vis !== 'moi' || p.auteur === moi();
@@ -159,7 +159,8 @@ function saveTerre(push = true) {
 function loadTerre() {
   terre = Object.assign(VIDE(), store.get('terre') || {});
   if (terreRow) { if (!terre.lots.length && terreRow.lots) terre.lots = terreRow.lots; if (!terre.nom) terre.nom = terreRow.nom;
-    if (!terre.voisins.length && terreRow.reglages && terreRow.reglages.voisins) terre.voisins = terreRow.reglages.voisins; }
+    if (!terre.voisins.length && terreRow.reglages && terreRow.reglages.voisins) terre.voisins = terreRow.reglages.voisins;
+    if (!(terre.baux || []).length && terreRow.reglages && terreRow.reglages.baux) terre.baux = terreRow.reglages.baux; }
   store.set('terre', terre);
 }
 // élément local → ligne « elements »
@@ -202,7 +203,7 @@ async function synchro(silencieux = true) {
       }
       if (owner && terre.metaMaj && store.get('metaEnvoye') !== terre.metaMaj) {
         const { error } = await sb.from('terres').update({ nom: terre.nom || terreRow.nom, lots: terre.lots, contour: zone,
-          reglages: Object.assign({}, terreRow.reglages || {}, { voisins: terre.voisins }) }).eq('id', terreId);
+          reglages: Object.assign({}, terreRow.reglages || {}, { voisins: terre.voisins, baux: terre.baux || [] }) }).eq('id', terreId);
         if (error) throw error;
         store.set('metaEnvoye', terre.metaMaj);
       }
@@ -225,7 +226,7 @@ async function synchro(silencieux = true) {
     Object.keys(neuf).forEach((coll) => terre[coll].forEach((o) => { if (enAttente(o) && !neuf[coll].includes(o)) neuf[coll].push(o); }));
     Object.assign(terre, neuf);
     if (!terre.metaMaj || store.get('metaEnvoye') === terre.metaMaj) {
-      terre.lots = t.lots || []; terre.voisins = (t.reglages && t.reglages.voisins) || []; terre.nom = t.nom;
+      terre.lots = t.lots || []; terre.voisins = (t.reglages && t.reglages.voisins) || []; terre.baux = (t.reglages && t.reglages.baux) || []; terre.nom = t.nom;
       if (t.contour) zone = t.contour;
     }
     store.set('envoye', envoye); store.set('terre', terre); store.set('dirty', false); derniereSync = Date.now();
@@ -295,7 +296,17 @@ function coins(ring) {
   }
   return out;
 }
+/* Baux de villégiature choisis : ajoutés au cadastre comme des « lots » (id BAIL-…) */
+function injecterBaux() {
+  if (!terre.baux || !terre.baux.length) return;
+  if (!cadastre) cadastre = { type: 'FeatureCollection', features: [] };
+  terre.baux.forEach((b) => { cadastre.features = cadastre.features.filter((f) => f.properties.lot !== b.lot);
+    cadastre.features.push({ type: 'Feature', properties: { lot: b.lot }, geometry: b.geom }); });
+}
+const estBail = (lot) => String(lot).startsWith('BAIL-');
+const nomLot = (lot) => (estBail(lot) ? 'Bail' : 'Lot ' + lot);
 function buildRings() {
+  injecterBaux();
   rings = []; terre.decalage = calculDecalage();
   const feats = lotFeatures(true);
   const cibles = terre.lots.length ? feats.filter((f) => f.properties.choisi) : feats;
@@ -326,7 +337,7 @@ function dataEtiq() {
   const f = [];
   lotFeatures(true).forEach((x) => { const polys = x.geometry.type === 'Polygon' ? [x.geometry.coordinates] : x.geometry.coordinates;
     const big = polys.reduce((a, b) => (areaM2(b[0]) > areaM2(a[0]) ? b : a));
-    f.push({ type: 'Feature', properties: { k: 'lot', t: x.properties.voisin ? x.properties.lot + '\nvoisin' : x.properties.lot, choisi: x.properties.choisi, voisin: x.properties.voisin }, geometry: { type: 'Point', coordinates: centre(big[0]) } }); });
+    f.push({ type: 'Feature', properties: { k: 'lot', t: estBail(x.properties.lot) ? 'Bail' : x.properties.voisin ? x.properties.lot + '\nvoisin' : x.properties.lot, choisi: x.properties.choisi, voisin: x.properties.voisin }, geometry: { type: 'Point', coordinates: centre(big[0]) } }); });
   terre.zones.forEach((z) => { const e = ESSENCES[z.essence] || ESSENCES.autre;
     f.push({ type: 'Feature', properties: { k: 'ess', t: z.nom || e.nom, c: e.c }, geometry: { type: 'Point', coordinates: centre(ferme(z.coords)) } }); });
   return fc(f);
@@ -351,6 +362,7 @@ function buildStyle() {
     lignes: { type: 'geojson', data: dataLignes() },
     cible: { type: 'geojson', data: fc([]) },
     dessin: { type: 'geojson', data: fc([]) },
+    baux: { type: 'raster', tiles: [BAUX_WMS + '?service=WMS&version=1.3.0&request=GetMap&layers=0,1&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true'], tileSize: 256, minzoom: 10, attribution: 'Baux © MRNF (CC-BY 4.0)' },
   };
   const layers = [{ id: 'fond', type: 'background', paint: { 'background-color': '#1B2015' } }];
   if (tpl) {
@@ -388,6 +400,7 @@ function buildStyle() {
       paint: { 'text-color': ['case', ['==', ['get', 'choisi'], true], '#FFE14D', ['==', ['get', 'voisin'], true], '#FF9A4D', '#FFFFFF'], 'text-halo-color': '#000', 'text-halo-width': 1.6 } },
     { id: 'ess-nom', type: 'symbol', source: 'etiq', filter: ['==', ['get', 'k'], 'ess'], minzoom: 15, layout: Object.assign(vis(essOn), { 'text-field': ['get', 't'], 'text-font': [FONT], 'text-size': 11 }),
       paint: { 'text-color': ['get', 'c'], 'text-halo-color': '#000', 'text-halo-width': 1.4 } },
+    { id: 'baux', type: 'raster', source: 'baux', minzoom: 12, layout: vis(lotsOn), paint: { 'raster-opacity': 0.95 } },
     { id: 'dessin-fill', type: 'fill', source: 'dessin', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': '#FF7A2E', 'fill-opacity': 0.2 } },
     { id: 'dessin-ligne', type: 'line', source: 'dessin', paint: { 'line-color': '#FF7A2E', 'line-width': 3, 'line-dasharray': [2, 1] } },
     { id: 'dessin-pts', type: 'circle', source: 'dessin', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 6, 'circle-color': '#FF7A2E', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
@@ -437,14 +450,14 @@ function initMap() {
 function onMapClick(e) {
   const ll = [e.lngLat.lng, e.lngLat.lat];
   if (outil) { ajoutSommet(ll); return; }
-  if (pickLots) { const f = map.queryRenderedFeatures(e.point, { layers: ['lots-fill', 'lots-ligne'] })[0]; if (f) toggleLot(f.properties.lot); return; }
+  if (pickLots) { const f = map.queryRenderedFeatures(e.point, { layers: ['lots-fill', 'lots-ligne'] })[0]; if (f) toggleLot(f.properties.lot); else identifierBail(e.point, ll); return; }
   const lg = map.queryRenderedFeatures([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: Object.keys(LIGNES).map((k) => 'ligne-' + k) })[0];
   if (lg) { const l = terre.lignes.find((x) => x.id === lg.properties.id); if (l) return ficheLigne(l); }
   const ez = map.queryRenderedFeatures(e.point, { layers: ['ess-fill'] })[0];
   const lot = map.queryRenderedFeatures(e.point, { layers: ['lots-fill'] })[0] || lotAt(ll);
   if (ez) { const z = terre.zones.find((x) => x.id === ez.properties.id); if (z) return ficheZone(z, lot); }
   if (lot) return ficheLot(lot.properties ? lot.properties.lot : lot.lot, ll);
-  fermerFiche();
+  fermerFiche(); identifierBail(e.point, ll);
 }
 function lotAt(ll) {
   const f = lotFeatures(true).find((x) => inPoly(ll, x.geometry));
@@ -557,7 +570,7 @@ function majLigne() {
   const ici = ancreLot(P), side = $('ln-side');
   if (terre.lots.length) {
     const dedans = ici && ici.choisi;
-    side.textContent = dedans ? 'DANS VOTRE TERRE · lot ' + ici.lot : (ici && ici.voisin ? 'TERRE VOISINE · lot ' + ici.lot : 'HORS DE VOTRE TERRE' + (ici ? ' · lot ' + ici.lot : ''));
+    side.textContent = dedans ? 'DANS VOTRE TERRE · ' + nomLot(ici.lot).toLowerCase() : (ici && ici.voisin ? 'TERRE VOISINE · lot ' + ici.lot : 'HORS DE VOTRE TERRE' + (ici ? ' · lot ' + ici.lot : ''));
     side.className = 'side ' + (dedans ? 'in' : 'out');
   } else { side.textContent = ici ? 'Lot ' + ici.lot : 'Hors des lots chargés'; side.className = 'side'; }
   $('ln-dist').textContent = fmtM(best.d); derniereD = best.d;
@@ -583,9 +596,9 @@ function majLigne() {
       : 'Tu dérives de <b>' + fmtM(best.d) + '</b> à ' + cote + ' → reviens vers la <b>' + retour + '</b>';
     const pct = Math.max(-50, Math.min(50, -off * 2.5)); // 20 m = bord
     const bar = $('ln-bar'); bar.style.left = (pct < 0 ? 50 + pct : 50) + '%'; bar.style.width = Math.abs(pct) + '%';
-    $('ln-dir').textContent = 'Lot ' + r.lot + ' · cap à suivre ' + fmtCap(segB);
+    $('ln-dir').textContent = nomLot(r.lot) + ' · cap à suivre ' + fmtCap(segB);
   } else {
-    $('ln-dir').textContent = best.d < 3 ? 'Tu es sur la ligne du lot ' + r.lot : 'Ligne du lot ' + r.lot + ' vers le ' + dirLong(cibleBearing);
+    $('ln-dir').textContent = best.d < 3 ? 'Tu es sur la ligne · ' + nomLot(r.lot) : 'Ligne · ' + nomLot(r.lot) + ' vers le ' + dirLong(cibleBearing);
   }
   setCible([{ type: 'Feature', properties: { k: 'seg' }, geometry: { type: 'LineString', coordinates: [toLL(A), toLL(B)] } },
     { type: 'Feature', properties: { k: 'pied' }, geometry: { type: 'LineString', coordinates: [pos, Fll] } }]);
@@ -631,8 +644,10 @@ function ficheLot(lot, ll) {
   const act = [];
   if (owner) act.push([choisi ? 'RETIRER DE NOTRE TERRE' : 'AJOUTER À NOTRE TERRE', () => { toggleLot(lot); ficheLot(lot, ll); }, choisi ? 'ghost' : '']);
   if (owner && !choisi) act.push([voisin ? 'RETIRER DES VOISINS' : 'MARQUER VOISIN', () => { const i = terre.voisins.indexOf(lot); if (i >= 0) terre.voisins.splice(i, 1); else terre.voisins.push(lot); toucherMeta(); saveTerre(); ficheLot(lot, ll); }, 'ghost']);
-  fiche('<h3>Lot ' + esc(lot) + '</h3><p class="muted">' + (choisi ? 'Fait partie de la terre' : voisin ? 'Terre voisine' : 'Lot voisin') + ' · ' + fmtHa(a) + '</p>' +
-    '<p class="small muted">Superficie calculée sur le plan du cadastre (illustratif). Seul un arpenteur-géomètre fixe la limite.</p>', act);
+  const bail = (terre.baux || []).find((b) => b.lot === lot);
+  fiche('<h3>' + (bail ? '🏕️ ' + esc(bail.desc || 'Bail') : 'Lot ' + esc(lot)) + '</h3><p class="muted">' + (choisi ? 'Fait partie de la terre' : voisin ? 'Terre voisine' : 'Lot voisin') + ' · ' + fmtHa(a) + '</p>' +
+    (bail ? '<p class="small muted">' + (bail.trace ? 'Limites tracées par toi à partir du plan du bail.' : 'Contour publié par le gouvernement.') + ' Seul un arpenteur-géomètre fixe la limite.</p>'
+      : '<p class="small muted">Superficie calculée sur le plan du cadastre (illustratif). Seul un arpenteur-géomètre fixe la limite.</p>'), act);
 }
 function fichePoint(p) {
   const t = POINTS[p.type] || POINTS.autre;
@@ -686,7 +701,7 @@ function menuAjout() {
   bind('a-lots', debutChoixLots);
 }
 function menuListe() {
-  const lots = terre.voisins.map((l) => '<div class="item" data-lot="' + esc(l) + '"><span class="sw" style="background:#FF9A4D"></span><div class="t"><b>Lot ' + esc(l) + '</b><span>Terre voisine</span></div></div>').join('') + terre.lots.map((l) => '<div class="item" data-lot="' + esc(l) + '"><span class="sw" style="background:#FFE14D"></span><div class="t"><b>Lot ' + esc(l) + '</b></div></div>').join('');
+  const lots = terre.voisins.map((l) => '<div class="item" data-lot="' + esc(l) + '"><span class="sw" style="background:#FF9A4D"></span><div class="t"><b>Lot ' + esc(l) + '</b><span>Terre voisine</span></div></div>').join('') + terre.lots.map((l) => '<div class="item" data-lot="' + esc(l) + '"><span class="sw" style="background:#FFE14D"></span><div class="t"><b>' + esc(nomLot(l)) + '</b></div></div>').join('');
   const zones = terre.zones.map((z) => { const e = ESSENCES[z.essence] || ESSENCES.autre;
     return '<div class="item" data-z="' + z.id + '"><span class="sw" style="background:' + e.c + '"></span><div class="t"><b>' + esc(z.nom || e.nom) + '</b><span>' + esc(e.nom) + ' · ' + fmtHa(areaM2(ferme(z.coords))) + '</span></div></div>'; }).join('');
   const pts = terre.points.filter(visible).map((p) => { const t = POINTS[p.type] || POINTS.autre;
@@ -973,6 +988,41 @@ function fusionCadastre(j) {
   else { const vus = new Set(cadastre.features.map((f) => f.properties.lot)); j.features.forEach((f) => { if (!vus.has(f.properties.lot)) cadastre.features.push(f); }); cadastre.recu = j.recu; }
   store.set('cadastre', cadastre);
 }
+/* Baux sur les terres du domaine de l'État (MRNF, licence CC-BY 4.0) : affichés en image (WMS),
+   identifiés au toucher (GetFeatureInfo). Le service ne donne pas les coordonnées : on trace les limites. */
+const BAUX_WMS = 'https://servicescarto.mern.gouv.qc.ca/pes/services/Territoire/Droits_fonciers_WMS/MapServer/WMSServer';
+async function identifierBail(pt, ll) {
+  if (!navigator.onLine || !lotsOn || map.getZoom() < 12) return;
+  const r = 14, a = map.unproject([pt.x - r, pt.y + r]), b = map.unproject([pt.x + r, pt.y - r]);
+  const p = new URLSearchParams({ service: 'WMS', version: '1.3.0', request: 'GetFeatureInfo', layers: '0,1', query_layers: '0,1', styles: '', crs: 'EPSG:4326',
+    bbox: [a.lat, a.lng, b.lat, b.lng].join(','), width: String(2 * r + 1), height: String(2 * r + 1), i: String(r), j: String(r), info_format: 'application/geo+json', feature_count: '5' });
+  try {
+    const j = await (await fetch(BAUX_WMS + '?' + p.toString())).json();
+    const f = (j.features || [])[0]; if (!f) return;
+    ficheBail(f.properties || {}, ll);
+  } catch (e) {}
+}
+function ficheBail(p, ll) {
+  const surf = /poly/i.test(p.Shape || ''), id = 'BAIL-' + (surf ? 'S' : 'P') + (p.Identifiant || Date.now());
+  const d = p.Date_prise_effet ? new Date(p.Date_prise_effet + 'T12:00').toLocaleDateString('fr-CA', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+  const deja = (terre.lots || []).includes(id);
+  const act = [];
+  if (owner && !deja) act.push(['TRACER LES LIMITES DE MON BAIL', () => { if (pickLots) finChoixLots(); outil = null; debutOutil('bail'); outil.bailId = id; outil.desc = p.Description_droit;
+    if (map.getZoom() < 16.5) map.easeTo({ center: ll, zoom: 17 }); }]);
+  fiche('<h3>🏕️ Bail — ' + esc(String(p.Description_droit || 'droit foncier').replace(/^Fins d[e']\s?/i, '')) + '</h3><p class="muted small">Terres du domaine de l\'État' + (p.Nom_organisme_actuel ? ' · géré par ' + esc(p.Nom_organisme_actuel) : '') + (d ? ' · depuis le ' + d : '') + '</p>' +
+    (deja ? '<p class="small">Ce bail fait déjà partie de ta terre.</p>' : surf
+      ? '<p class="small">Si c\'est ton bail, touche <b>TRACER LES LIMITES</b> puis touche ses coins en suivant le contour affiché sur la carte.</p>'
+      : '<p class="small">Le gouvernement publie seulement le <b>point au centre</b> de ce bail. Si c\'est ton bail, trace son contour en touchant ses coins (aide-toi du plan joint à ton bail).</p>') +
+    '<p class="small muted">Source : MRNF, droits fonciers (baux), CC-BY 4.0. Seul un arpenteur-géomètre fixe les limites.</p>', act);
+}
+function ajoutBail(lot, geom, desc, trace) {
+  terre.baux = (terre.baux || []).filter((x) => x.lot !== lot).concat([{ lot, geom, desc: desc || 'Bail de villégiature', trace: !!trace }]);
+  if (!terre.lots.includes(lot)) terre.lots.push(lot);
+  toucherMeta(); buildRings();
+  const c = geom.type === 'Polygon' ? geom.coordinates[0] : geom.coordinates[0][0]; LAT0 = c[0][1];
+  if (!pickLots) { zone = null; zone = bboxPoly(zoneBbox(300)); }
+  saveTerre(); fermerFiche(); toast('Bail ajouté à ta terre.'); if (!pickLots) fitZone();
+}
 async function chargerIci() {
   if (!navigator.onLine) { toast('Il faut du réseau pour charger les lots.'); return; }
   if (map.getZoom() < 13.5) { toast('Zoome davantage sur ta terre (secteur de 2-3 km au plus), puis réessaie.', 3500); return; }
@@ -982,7 +1032,8 @@ async function chargerIci() {
   const recu = cadastre; cadastre = avant;
   if (!ok || !recu) { toast('Le service du cadastre ne répond pas. Réessaie dans un moment.', 4000); return; }
   fusionCadastre(recu); buildRings(); renderData();
-  toast(recu.features.length + ' lots chargés : touche ceux de ta terre.', 3500);
+  if (recu.features.length) toast(recu.features.length + ' lots chargés : touche ceux de ta terre. Les baux sur terres publiques sont en bleu 🏕️.', 4500);
+  else toast('Aucun lot ici : territoire public. Touche ton bail (point ou contour bleu) pour tracer ses limites.', 6000);
   $('outil-txt').textContent = 'Touche les lots de ta terre (jaune = choisi). ' + (terre.lots.length ? terre.lots.length + ' choisi(s).' : '');
 }
 /* Recherche : adresse, lac, rang, municipalité (OpenStreetMap / Nominatim) ou numéro de lot (cadastre) */
@@ -1061,7 +1112,7 @@ function finChoixLots() {
 
 /* ---------- Dessin (points, zones, lignes, repères) ---------- */
 const NOMS_OUTIL = { point: 'Touche la carte (ou ICI) pour placer le point.', repere: 'Place-toi sur le repère, reste immobile 20 s, puis touche ICI (GPS).',
-  zone: 'Touche la carte pour les coins de la zone (3 minimum).', ligne: 'Touche la carte pour tracer la ligne.', trace: 'Marche : ta position s\'ajoute toute seule. TERMINER à la fin.' };
+  zone: 'Touche la carte pour les coins de la zone (3 minimum).', bail: 'Touche les coins de ton terrain de bail, dans l\'ordre (3 minimum). Aide-toi du plan de ton bail.', ligne: 'Touche la carte pour tracer la ligne.', trace: 'Marche : ta position s\'ajoute toute seule. TERMINER à la fin.' };
 function outilUI(txt, o = {}) {
   fermerSheet(); fermerFiche();
   $('outil').hidden = false; $('outil-txt').textContent = txt;
@@ -1089,10 +1140,10 @@ function ajoutSommet(ll) {
 function majDessin() {
   if (!map.getSource('dessin')) return;
   const c = outil ? outil.coords : [], f = c.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } }));
-  if (c.length >= 2) f.push(outil.kind === 'zone' && c.length >= 3 ? { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ferme(c)] } }
+  if (c.length >= 2) f.push((outil.kind === 'zone' || outil.kind === 'bail') && c.length >= 3 ? { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ferme(c)] } }
     : { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } });
   map.getSource('dessin').setData(fc(f));
-  if (outil && outil.kind === 'zone' && c.length >= 3) $('outil-txt').textContent = c.length + ' coins · ' + fmtHa(areaM2(ferme(c)));
+  if (outil && (outil.kind === 'zone' || outil.kind === 'bail') && c.length >= 3) $('outil-txt').textContent = c.length + ' coins · ' + fmtHa(areaM2(ferme(c)));
   else if (outil && (outil.kind === 'ligne' || outil.kind === 'trace') && c.length >= 2) $('outil-txt').textContent = c.length + ' points · ' + fmtM(lenM(c));
 }
 function annulerOutil() { if (outil && outil.timer) clearInterval(outil.timer); outil = null; $('outil').hidden = true; majDessin(); keepAwake(false); }
@@ -1100,11 +1151,12 @@ function finOutil() {
   const o = outil; if (!o) return;
   if (o.timer) clearInterval(o.timer);
   const c = o.coords;
-  if ((o.kind === 'zone' && c.length < 3) || ((o.kind === 'ligne' || o.kind === 'trace') && c.length < 2) || !c.length) { toast('Pas assez de points.'); return; }
+  if (((o.kind === 'zone' || o.kind === 'bail') && c.length < 3) || ((o.kind === 'ligne' || o.kind === 'trace') && c.length < 2) || !c.length) { toast('Pas assez de points.'); return; }
   outil = null; $('outil').hidden = true; majDessin(); keepAwake(false);
   if (o.kind === 'point') formPoint({ id: null, type: 'cache', coord: c[0], vis: 'tous' });
   if (o.kind === 'repere') formPoint({ id: null, type: 'repere', coord: c[0], vis: 'tous', recaler: true, note: acc ? 'Position moyenne ±' + acc.toFixed(1) + ' m' : '' });
   if (o.kind === 'zone') formZone({ id: null, essence: 'erabliere', coords: c });
+  if (o.kind === 'bail') ajoutBail(o.bailId, { type: 'Polygon', coordinates: [ferme(c)] }, o.desc, true);
   if (o.kind === 'ligne' || o.kind === 'trace') formLigne({ id: null, type: o.kind === 'trace' ? 'ruban' : 'ruisseau', coords: c });
 }
 function opts(obj, cur) { return Object.entries(obj).map(([k, v]) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc((v.i ? v.i + ' ' : '') + v.nom) + '</option>').join(''); }
@@ -1247,7 +1299,7 @@ async function boot() {
 
   $('logo').onclick = menuTerres;
   $('b-sat').onclick = () => { satOn = !satOn; $('b-sat').classList.toggle('on', satOn); setLayerVis(['satellite'], satOn); };
-  $('b-lots').onclick = () => { lotsOn = !lotsOn; $('b-lots').classList.toggle('on', lotsOn); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num', 'coins', 'voisins-fill', 'voisins-halo', 'voisins-ligne'], lotsOn); };
+  $('b-lots').onclick = () => { lotsOn = !lotsOn; $('b-lots').classList.toggle('on', lotsOn); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num', 'coins', 'voisins-fill', 'voisins-halo', 'voisins-ligne', 'baux'], lotsOn); };
   $('b-ess').onclick = () => { essOn = !essOn; $('b-ess').classList.toggle('on', essOn); setLayerVis(['ess-fill', 'ess-ligne', 'ess-nom'], essOn); };
   $('b-zone').onclick = fitZone;
   $('b-cherche').onclick = () => rechercher();

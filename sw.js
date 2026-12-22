@@ -1,5 +1,5 @@
 /* Service worker — MonTerritoire */
-const VERSION = '0.1.6';
+const VERSION = '0.1.7';
 const APP_CACHE = 'app-' + VERSION;
 const TILE_CACHE = 'tuiles-v1', SAT_CACHE = 'satellite-v1', FONT_CACHE = 'polices-v1', DATA_CACHE = 'donnees-v1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/supabase.js',
@@ -28,6 +28,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.hostname === 'tiles.openfreemap.org' && url.pathname !== '/planet') return e.respondWith(cacheFirst(req, TILE_CACHE));
   if (url.hostname === 'servicesmatriciels.mern.gouv.qc.ca') return e.respondWith(cacheFirst(req, SAT_CACHE));
+  if (url.hostname === 'servicescarto.mern.gouv.qc.ca' && url.search.includes('GetMap')) return e.respondWith(cacheFirst(req, SAT_CACHE));
   if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') return e.respondWith(cacheFirst(req, FONT_CACHE));
   if (url.origin === self.location.origin) {
     if (req.mode === 'navigate' && /\/(index\.html)?$/.test(url.pathname)) return e.respondWith(caches.open(APP_CACHE).then((c) => c.match('index.html')).then((r) => r || fetch(req)));
