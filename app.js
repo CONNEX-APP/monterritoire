@@ -876,7 +876,7 @@ function ecranConnexion(msg) {
     '<p class="lg-prix"><b>10 jours gratuits</b>, ensuite 20 $/an · <span>modèle d\'essai : aucun paiement réel</span></p>' +
     (msg ? '<p class="lg-err">' + esc(msg) + '</p>' : '') +
     '<button class="btn lg-google" id="lg-go"><span class="g">G</span> SE CONNECTER AVEC GOOGLE</button>' +
-    '<p class="small muted">' + AVIS + '</p><p class="small muted">Un produit Connex · version ' + APP_VERSION + '</p></div>';
+    '<p class="small muted">' + AVIS + '</p><p class="small muted">Un produit Connex · version ' + APP_VERSION + ' · <a href="confidentialite.html" style="color:inherit">Confidentialité</a> · <a href="conditions.html" style="color:inherit">Conditions</a></p></div>';
   bind('lg-go', async () => {
     if (!navigator.onLine) { toast('Il faut du réseau pour se connecter la première fois.'); return; }
     const redirectTo = location.origin + location.pathname;
