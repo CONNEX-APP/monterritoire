@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.1.4-essai';
+const APP_VERSION = '0.1.5-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -1006,7 +1006,8 @@ async function lancerRecherche(q) {
   res.innerHTML = '<p class="muted small">Recherche…</p>';
   try {
     const p = new URLSearchParams({ q, format: 'jsonv2', countrycodes: 'ca', viewbox: QC_BOUNDS[0] + ',' + QC_BOUNDS[3] + ',' + QC_BOUNDS[2] + ',' + QC_BOUNDS[1], bounded: '1', limit: '8', 'accept-language': 'fr', addressdetails: '0' });
-    const j = await (await fetch(GEOCODE + '?' + p.toString())).json();
+    let j = await (await fetch(GEOCODE + '?' + p.toString())).json();
+    if (!j.length && q.includes(',')) { p.set('q', q.split(',')[0].trim()); j = await (await fetch(GEOCODE + '?' + p.toString())).json(); }
     if (!j.length) { res.innerHTML = '<p class="muted small">Rien trouvé. Essaie avec le nom de la municipalité (ex. « Lac Bouchard, Saint-Zénon »).</p>'; return; }
     res.innerHTML = j.map((r, i) => { const parts = r.display_name.split(', ');
       return '<div class="item" data-i="' + i + '"><span>' + (/water|lake|river|stream|reservoir/.test(r.type) ? '💧' : r.category === 'highway' ? '🛣️' : r.category === 'place' || r.type === 'administrative' ? '📍' : '🏠') + '</span><div class="t"><b>' + esc(parts.slice(0, 2).join(', ')) + '</b><span>' +
