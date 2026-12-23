@@ -307,8 +307,11 @@ function calculer(z, G, D, relief, vent, dep) {
     if (vent && zone) { const b = bearing(zonesLL[zone.n - 1], p.coord), sous = (vent.de + 180) % 360; ventOk = Math.abs(((b - sous + 540) % 360) - 180) < 60; }
     const trajet = vent && dep ? trajetGrille(G, dep.ll, p.coord, Sl, eau, chemins, zonesLL, vent.de) : null;
     // cache à ours : son nom parle d'ours, ou un site d'appâtage est à moins de 150 m → peu de chances pour l'orignal
-    const ours = /\bours\b|\bbear\b/i.test((p.nom || '') + ' ' + (p.note || '')) || terre.points.some((a) => a.type === 'appat' && dist(a.coord, p.coord) < 150);
-    return { id: p.id, nom: p.nom || t.nom, type: t.nom, ll: p.coord, note: Math.round(Sl[c] * 100), zone, ventOk, trajet, ours };
+    // gibier de la cache : choisi dans sa fiche; sinon deviné (nom « ours », appâtage à moins de 150 m)
+    const esp = p.especes && p.especes.length ? p.especes : null;
+    const ours = esp ? !esp.includes('orignal') : (/\bours\b|\bbear\b/i.test((p.nom || '') + ' ' + (p.note || '')) || terre.points.some((a) => a.type === 'appat' && dist(a.coord, p.coord) < 150));
+    const pour = esp ? esp.map((k) => (ESPECES[k] || { nom: k }).nom).join(', ') : null;
+    return { id: p.id, nom: p.nom || t.nom, type: t.nom, ll: p.coord, note: Math.round(Sl[c] * 100), zone, ventOk, trajet, ours, pour };
   }).filter(Boolean).sort((a, b) => b.note - a.note);
   // promenade (chasse à l'approche) : on longe les zones chaudes en marchant contre le vent, puis on revient par les chemins
   res.promenade = null;
@@ -414,9 +417,9 @@ function blocMode(res) {
     const b = meilleureCache(res);
     if (b) { const c = b.x;
       h += '<div class="ana-reco"><h4>MA SUGGESTION · ' + esc(c.nom) + '</h4><p class="small">' + c.note + '/100 · ' + (c.ventOk === true ? '<em class="ok">bon vent</em>' : c.ventOk === false ? '<em class="ko">mauvais vent</em> (aucune autre cache n\'est mieux placée)' : 'aucune zone chaude proche') +
-        (res.caches.some((x) => x.ours) ? ' · tes caches à ours sont mises de côté' : '') + (c.trajet ? ' · trajet de ' + fmtM(lenM(c.trajet)) + ' depuis « ' + esc(res.depart.nom) + ' »' : '') + (c.zone ? ' · à ' + fmtM(c.zone.d) + ' de la zone chaude ' + c.zone.n : '') + '.</p>' +
+        (res.caches.some((x) => x.ours) ? ' · tes caches pour un autre gibier sont mises de côté' : '') + (c.trajet ? ' · trajet de ' + fmtM(lenM(c.trajet)) + ' depuis « ' + esc(res.depart.nom) + ' »' : '') + (c.zone ? ' · à ' + fmtM(c.zone.d) + ' de la zone chaude ' + c.zone.n : '') + '.</p>' +
         '<button class="btn" id="ana-reco" style="width:100%">' + (c.trajet ? 'Y ALLER (TRAJET)' : 'Y ALLER') + '</button></div>';
-    } else h += '<p class="small" style="color:#E8893A">Tu n\'as pas encore de cache à orignal dans ce territoire (les caches à ours ne comptent pas). Voici les postes suggérés : touche une zone, puis AJOUTER UN MIRADOR ICI.</p>';
+    } else h += '<p class="small" style="color:#E8893A">Tu n\'as pas encore de cache à orignal dans ce territoire (les caches pour un autre gibier ne comptent pas : choisis le gibier dans la fiche de chaque cache). Voici les postes suggérés : touche une zone, puis AJOUTER UN MIRADOR ICI.</p>';
   }
   if (m === 'nouveaux') { const loin = res.spots.filter((s) => !(res.caches || []).some((c) => dist(c.ll, s.ll) < 400)); if (loin.length) h += '<p class="small"><b>À explorer :</b> zone(s) ' + loin.map((s) => s.n).join(', ') + ' (aucune de tes caches à moins de 400 m).</p>'; }
   return h;
@@ -450,7 +453,7 @@ function afficherAnalyse(res) {
 function blocCaches(res) {
   if (!res.caches || !res.caches.length) return '';
   return '<h4>TES CACHES ET MIRADORS</h4><div class="ana-liste">' + res.caches.map((c, k) => '<div class="item ana-cache" data-k="' + k + '"><span class="ic">' + (POINTS[(terre.points.find((p) => p.id === c.id) || {}).type] || POINTS.autre).i + '</span><div class="t"><b>' + esc(c.nom) + ' · ' + c.note + '/100</b><span>' +
-    (c.ours ? '🐻 cache à ours (appâtage) : pas pour l\'orignal' : c.ventOk === true ? '<em class="ok">bon vent demain</em>' : c.ventOk === false ? '<em class="ko">mauvais vent demain</em>' : 'aucune zone chaude proche') + (c.trajet ? ' · trajet ' + fmtM(lenM(c.trajet)) : '') + '</span></div></div>').join('') + '</div>';
+    (c.ours ? (c.pour ? 'cache pour : ' + esc(c.pour) + ' (pas pour l\'orignal)' : '🐻 cache à ours (appâtage) : pas pour l\'orignal') : c.ventOk === true ? '<em class="ok">bon vent demain</em>' : c.ventOk === false ? '<em class="ko">mauvais vent demain</em>' : 'aucune zone chaude proche') + (c.trajet ? ' · trajet ' + fmtM(lenM(c.trajet)) : '') + '</span></div></div>').join('') + '</div>';
 }
 function blocPromenade(res) {
   const j = res.vent && res.vent.journee;

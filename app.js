@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.9.0-essai';
+const APP_VERSION = '0.9.1-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -100,6 +100,7 @@ const POINTS = {
   autre: { nom: 'Autre', i: ICO.autre, g: 'terrain' },
 };
 const GROUPES_PTS = { chasse: 'CHASSE', signes: 'SIGNES DE GIBIER', gibier: 'GIBIER OBSERVÉ', arpentage: 'ARPENTAGE', terrain: 'TERRAIN' };
+const TYPES_GIBIER = ['mirador', 'cache', 'tente', 'tir', 'appat', 'saline', 'camera'];
 const ESPECES = {
   cerf: { nom: 'Cerf de Virginie', i: IMG('chevreuil') }, orignal: { nom: 'Orignal', i: IMG('orignal') }, ours: { nom: 'Ours noir', i: IMG('ours') },
   dindon: { nom: 'Dindon sauvage', i: IMG('dindon') }, lievre: { nom: 'Lièvre' }, gelinotte: { nom: 'Gélinotte / tétras' }, becasse: { nom: 'Bécasse' },
@@ -285,7 +286,7 @@ function loadTerre() {
 // élément local → ligne « elements »
 function versLigne(kind, o) {
   const props = { note: o.note || '' };
-  if (kind === 'point') { props.vis = o.vis || 'tous'; if (o.coin) props.coin = o.coin; props.recaler = !!o.recaler; }
+  if (kind === 'point') { props.vis = o.vis || 'tous'; if (o.coin) props.coin = o.coin; props.recaler = !!o.recaler; if (o.especes && o.especes.length) props.especes = o.especes; }
   if (kind === 'ligne' && o.type === 'route') { props.reperes = o.reperes || []; props.depart = o.depart || ''; props.arrivee = o.arrivee || ''; }
   if (kind === 'zone' && o.essence === 'territoire') { props.partage = !!o.partage; if (o.contact) props.contact = o.contact; props.especes = o.especes || []; if (o.lot) props.lot = o.lot; }
   return { id: o.id, terre_id: terreId, type: kind, nom: o.nom || null, secteurs: o.sec || [],
@@ -294,7 +295,7 @@ function versLigne(kind, o) {
 // ligne « elements » → élément local
 function deLigne(r) {
   const p = r.props || {}, base = { id: r.id, nom: r.nom || '', note: p.note || '', maj: r.updated_at, cree: r.created_at, auteur: r.cree_par, sec: r.secteurs || [] };
-  if (r.type === 'point') return ['points', Object.assign(base, { type: r.categorie, coord: r.geom, vis: p.vis || 'tous', coin: p.coin, recaler: !!p.recaler })];
+  if (r.type === 'point') return ['points', Object.assign(base, { type: r.categorie, coord: r.geom, vis: p.vis || 'tous', coin: p.coin, recaler: !!p.recaler, especes: p.especes || undefined })];
   if (r.type === 'zone') return ['zones', Object.assign(base, { essence: r.categorie, coords: r.geom }, r.categorie === 'territoire' ? { partage: !!p.partage, contact: p.contact || null, especes: p.especes || [], lot: p.lot || undefined } : {})];
   return ['lignes', Object.assign(base, { type: r.categorie, coords: r.geom }, r.categorie === 'route' ? { reperes: p.reperes || [], depart: p.depart || '', arrivee: p.arrivee || '' } : {})];
 }
@@ -1837,7 +1838,7 @@ function formPoint(p) {
     '<label class="f">NOM</label><input id="f-nom" value="' + esc(p.nom || '') + '" placeholder="ex. Cache du gros érable">' +
     '<label class="f">NOTE</label><textarea id="f-note">' + esc(p.note || '') + '</textarea>' +
     '<label class="f">VISIBLE POUR</label><select id="f-vis"><option value="tous"' + (p.vis !== 'moi' ? ' selected' : '') + '>Tout le monde</option><option value="moi"' + (p.vis === 'moi' ? ' selected' : '') + '>Moi seulement</option></select>' +
-    '<div id="f-rep"></div>' +
+    '<div id="f-rep"></div><div id="f-gib"></div>' +
     '<div class="row"><button class="btn" id="f-ok">ENREGISTRER</button>' + (neuf ? '' : '<button class="btn danger" id="f-del">SUPPRIMER</button>') + '<button class="btn ghost" id="f-x">ANNULER</button></div>');
   const repUI = () => {
     const el = $('f-rep');
@@ -1852,13 +1853,23 @@ function formPoint(p) {
     const brouillon = { nom: $('f-nom').value, note: $('f-note').value, vis: $('f-vis').value };
     menuTypePoint($('f-type').value, (k) => { formPoint(Object.assign({}, p, brouillon, { type: k })); });
   };
+  // pour quel gibier ? (caches, miradors, appâts, salines, caméras) : l'analyse orignal ignore les caches à ours, etc.
+  const gibUI = () => {
+    const el = $('f-gib'), t = $('f-type').value;
+    if (!TYPES_GIBIER.includes(t)) { el.innerHTML = ''; return; }
+    const cur = p.especes || [];
+    el.innerHTML = '<label class="f">POUR QUEL GIBIER ?</label><div class="chips" id="f-gibc">' + Object.entries(ESPECES).map(([k, e]) => '<button type="button" class="chip' + (cur.includes(k) ? ' on' : '') + '" data-k="' + k + '">' + (e.i || '') + esc(e.nom) + '</button>').join('') + '</div>';
+    el.querySelectorAll('.chip').forEach((b) => { b.onclick = () => b.classList.toggle('on'); });
+  };
+  const fOnch = $('f-type').onchange; $('f-type').onchange = () => { fOnch(); gibUI(); };
   majTypeB();
-  repUI();
+  repUI(); gibUI();
   bind('f-x', fermerSheet);
   bind('f-del', () => { if (confirm('Supprimer ce point ?')) { supprimer('points', p.id); majRecalage(); saveTerre(); fermerSheet(); fermerFiche(); } });
   bind('f-ok', () => {
     const o = neuf ? { id: uid(), coord: p.coord, cree: nowIso() } : terre.points.find((x) => x.id === p.id);
     o.type = $('f-type').value; o.nom = $('f-nom').value.trim(); o.note = $('f-note').value.trim(); o.vis = $('f-vis').value; o.maj = nowIso(); o.auteur = o.auteur || moi();
+    if ($('f-gibc')) o.especes = [...$('f-gibc').querySelectorAll('.chip.on')].map((b) => b.dataset.k); else delete o.especes;
     if (o.type === 'repere' && cp && cp.d < 40) { o.coin = cp.p; o.recaler = !!($('f-recal') && $('f-recal').checked); } else { delete o.coin; o.recaler = false; }
     if (neuf) terre.points.push(o);
     majRecalage(); saveTerre(); fermerSheet(); fichePoint(o);
