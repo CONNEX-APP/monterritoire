@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.1.8-essai';
+const APP_VERSION = '0.2.3-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -17,6 +17,8 @@ const TILEJSON = 'https://tiles.openfreemap.org/planet';
 const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 const FONT = 'Noto Sans Regular';
 const SAT_TILES = 'https://servicesmatriciels.mern.gouv.qc.ca/erdas-iws/ogc/wmts/Imagerie_Continue/Imagerie_GQ/default/GoogleMapsCompatibleExt2:epsg:3857/{z}/{y}/{x}.jpg';
+const TOPO_TILES = 'https://servicesmatriciels.mern.gouv.qc.ca/erdas-iws/ogc/wmts/Cartes_Images/BDTQ-20K/default/GoogleMapsCompatibleExt2:epsg:3857/{z}/{y}/{x}.jpg';
+const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 const CADASTRE_URL = 'https://geo.environnement.gouv.qc.ca/donnees/rest/services/Reference/Cadastre_allege/MapServer/0/query';
 const TILE_CACHE = 'tuiles-v1', SAT_CACHE = 'satellite-v1', DATA_CACHE = 'donnees-v1';
 
@@ -36,18 +38,39 @@ const ESSENCES = {
   humide: { nom: 'Milieu humide / aulnaie', c: '#5A8FA8' },
   autre: { nom: 'Autre', c: '#9A9A9A' },
 };
+/* Icônes tactiques (traits), couleur = currentColor */
+const SVG = (d, w = 1.7) => '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+const ICO = {
+  cache: SVG('<path d="M8 21V10M16 21V10M8 14h8M8 18h8"/><path d="M5 10h14l-2.5-5h-9z"/>'),
+  saline: SVG('<path d="M4 14l8-4 8 4-8 4z"/><path d="M4 14v3l8 4 8-4v-3"/><path d="M10 7c0-1.5 1-2.5 2-3 1 .5 2 1.5 2 3"/>'),
+  camera: SVG('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13.5" r="3.5"/>'),
+  repere: SVG('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'),
+  ruban: SVG('<path d="M6 21V3.5"/><path d="M6 4h11l-3 4 3 4H6"/>'),
+  arbre: SVG('<path d="M12 3l5 7h-3l4 6H6l4-6H7z"/><path d="M12 16v5"/>'),
+  danger: SVG('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.4"/>'),
+  stationnement: SVG('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M10 17V8h3a3 3 0 0 1 0 6h-3"/>'),
+  abri: SVG('<path d="M2 20L12 5l10 15z"/><path d="M12 20l-3.5-6h7z"/>'),
+  eau: SVG('<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>'),
+  autre: SVG('<circle cx="12" cy="12" r="4" fill="currentColor"/>'),
+  point: SVG('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+  zone: SVG('<path d="M12 3l8 5v8l-8 5-8-5V8z"/><path d="M8 13l3-3 2 2 3-3" opacity=".7"/>'),
+  ligne: SVG('<path d="M3 15c3-5 5 3 9-2s6-2 9-4"/>'),
+  trace: SVG('<path d="M8 3.5c1.8 0 2.8 1.8 2.8 4.3S9.8 11.5 8 11.5 5.2 9.9 5.2 7.4 6.2 3.5 8 3.5zM6 14h4M16 9.5c1.8 0 2.8 1.8 2.8 4.3s-1 3.7-2.8 3.7-2.8-1.6-2.8-4.1 1-3.9 2.8-3.9zM14 20h4"/>'),
+  lots: SVG('<path d="M4 4h16v16H4z"/><path d="M4 11h7v9M11 4v7h9"/>'),
+  bail: SVG('<path d="M3 20h18"/><path d="M5 20V11l7-6 7 6v9"/><path d="M10 20v-5h4v5"/>'),
+};
 const POINTS = {
-  cache: { nom: 'Cache à chevreuil', i: '🪜' },
-  saline: { nom: 'Saline', i: '🧂' },
-  camera: { nom: 'Caméra', i: '📷' },
-  repere: { nom: "Repère d'arpentage trouvé", i: '⊕' },
-  ruban: { nom: 'Ruban posé', i: '🎗️' },
-  arbre: { nom: 'Arbre marqué', i: '🌲' },
-  danger: { nom: 'Danger', i: '⚠️' },
-  stationnement: { nom: 'Stationnement', i: '🅿️' },
-  abri: { nom: 'Abri / camp', i: '🛖' },
-  eau: { nom: 'Source / ponceau', i: '💧' },
-  autre: { nom: 'Autre', i: '•' },
+  cache: { nom: 'Cache à chevreuil', i: ICO.cache },
+  saline: { nom: 'Saline', i: ICO.saline },
+  camera: { nom: 'Caméra', i: ICO.camera },
+  repere: { nom: "Repère d'arpentage trouvé", i: ICO.repere },
+  ruban: { nom: 'Ruban posé', i: ICO.ruban },
+  arbre: { nom: 'Arbre marqué', i: ICO.arbre },
+  danger: { nom: 'Danger', i: ICO.danger },
+  stationnement: { nom: 'Stationnement', i: ICO.stationnement },
+  abri: { nom: 'Abri / camp', i: ICO.abri },
+  eau: { nom: 'Source / ponceau', i: ICO.eau },
+  autre: { nom: 'Autre', i: ICO.autre },
 };
 const LIGNES = {
   ruisseau: { nom: 'Ruisseau', c: '#4FA3D9', w: 3 },
@@ -136,6 +159,8 @@ let terreRow = null;      // ligne « terres » (propriétaire, nom…)
 let role = null;          // 'proprio' | 'editeur' | 'lecteur'
 let mesTerres = [];
 let abonnement = null;
+let fond = (() => { try { return JSON.parse(localStorage.getItem('mt.fond')) || 'sat'; } catch (e) { return 'sat'; } })();
+if (!['sat', 'otm', 'nuit', 'dark', 'positron', 'liberty'].includes(fond)) fond = 'sat';
 let owner = false, satOn = true, lotsOn = true, essOn = true, follow = false;
 let suivi = null;         // { ri, dir } : ligne suivie
 let outil = null;         // dessin en cours
@@ -364,27 +389,31 @@ function buildStyle() {
     dessin: { type: 'geojson', data: fc([]) },
     baux: { type: 'raster', tiles: [BAUX_WMS + '?service=WMS&version=1.3.0&request=GetMap&layers=0,1&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true'], tileSize: 256, minzoom: 10, attribution: 'Baux © MRNF (CC-BY 4.0)' },
   };
-  const layers = [{ id: 'fond', type: 'background', paint: { 'background-color': '#1B2015' } }];
+  const layers = [{ id: 'fond', type: 'background', paint: { 'background-color': '#15180F' } }];
+  // Fonds de carte : SAT (imagerie), TOPO (carte topo 1/20 000 du Québec, tactique ou couleur), NUIT (vecteur sombre + relief)
+  sources.dem = { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Relief : AWS Terrain Tiles' };
   if (tpl) {
     sources.omt = { type: 'vector', tiles: [tpl], minzoom: 0, maxzoom: 14,
       attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>' };
     layers.push(
-      { id: 'foret', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['wood', 'forest']]], paint: { 'fill-color': '#26381F' } },
-      { id: 'champs', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['grass', 'farmland', 'scrub']]], paint: { 'fill-color': '#323B22' } },
-      { id: 'humide', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'wetland'], paint: { 'fill-color': '#25362F' } },
+      { id: 'foret', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['wood', 'forest']]], paint: { 'fill-color': '#1A2216' } },
+      { id: 'champs', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['grass', 'farmland', 'scrub']]], paint: { 'fill-color': '#23271A' } },
+      { id: 'humide', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'wetland'], paint: { 'fill-color': '#1A2621' } },
       { id: 'parcs', type: 'line', source: 'omt', 'source-layer': 'park', paint: { 'line-color': '#5C7A3A', 'line-width': 1, 'line-dasharray': [3, 2] } },
-      { id: 'eau', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#1F4A5E' } },
-      { id: 'cours-eau', type: 'line', source: 'omt', 'source-layer': 'waterway', paint: { 'line-color': '#4F9AC0', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 16, 2.5] } },
-      { id: 'batiments', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13, paint: { 'fill-color': '#5A5446' } },
-      { id: 'limites', type: 'line', source: 'omt', 'source-layer': 'boundary', filter: ['<=', ['get', 'admin_level'], 8], paint: { 'line-color': '#8C7AA8', 'line-width': 1, 'line-dasharray': [4, 2] } },
-      { id: 'chemins', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'track'], minzoom: 11, paint: { 'line-color': '#B59A6A', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 17, 2.5], 'line-dasharray': [2, 1] } },
+      { id: 'eau', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#14303D' } },
+      { id: 'cours-eau', type: 'line', source: 'omt', 'source-layer': 'waterway', paint: { 'line-color': '#3F7E9C', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 16, 2.5] } },
+      { id: 'batiments', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13, paint: { 'fill-color': '#3A372E' } },
+      { id: 'limites', type: 'line', source: 'omt', 'source-layer': 'boundary', filter: ['<=', ['get', 'admin_level'], 8], paint: { 'line-color': '#5F5670', 'line-width': 1, 'line-dasharray': [4, 2] } },
+      { id: 'chemins', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'track'], minzoom: 11, paint: { 'line-color': '#6B5E45', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 17, 2.5], 'line-dasharray': [2, 1] } },
       { id: 'routes', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['!', ['in', ['get', 'class'], ['literal', ['path', 'track']]]],
-        paint: { 'line-color': ['match', ['get', 'class'], 'motorway', '#E8A64A', 'trunk', '#E8A64A', 'primary', '#E2CD98', 'secondary', '#E2CD98', 'track', '#B59A6A', '#B8B8A4'],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 8, ['match', ['get', 'class'], 'motorway', 1.5, 'trunk', 1.5, 'primary', 1.2, 0.4], 17, ['match', ['get', 'class'], 'motorway', 8, 'trunk', 7, 'primary', 6, 'secondary', 5, 'track', 2.5, 4]] } },
-      { id: 'sentiers', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'path'], minzoom: 12, paint: { 'line-color': '#C9A27A', 'line-width': 1.2, 'line-dasharray': [2, 2] } },
+        paint: { 'line-color': ['match', ['get', 'class'], 'motorway', '#8A7448', 'trunk', '#8A7448', 'primary', '#77705A', 'secondary', '#6E6A58', '#5E5A4A'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, ['match', ['get', 'class'], 'motorway', 1.2, 'trunk', 1.2, 'primary', 0.9, 0.3], 17, ['match', ['get', 'class'], 'motorway', 5, 'trunk', 4.5, 'primary', 4, 'secondary', 3.5, 3]] } },
+      { id: 'sentiers', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'path'], minzoom: 12, paint: { 'line-color': '#7A6A52', 'line-width': 1.1, 'line-dasharray': [2, 2] } },
     );
   }
-  layers.push({ id: 'satellite', type: 'raster', source: 'sat', layout: { visibility: satOn ? 'visible' : 'none' } });
+  const fv = (f) => ({ visibility: fond === f ? 'visible' : 'none' });
+  layers.push({ id: 'relief', type: 'hillshade', source: 'dem', layout: fv('nuit'), paint: { 'hillshade-shadow-color': '#000', 'hillshade-highlight-color': '#6B6A55', 'hillshade-accent-color': '#000', 'hillshade-exaggeration': 0.6 } });
+  layers.push({ id: 'satellite', type: 'raster', source: 'sat', layout: fv('sat'), paint: { 'raster-brightness-max': 0.85, 'raster-saturation': -0.15, 'raster-contrast': 0.05 } });
   if (tpl) layers.push({ id: 'noms-routes', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 13,
     layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 11 },
     paint: { 'text-color': '#ECE6D6', 'text-halo-color': '#14170F', 'text-halo-width': 1.4 } });
@@ -393,20 +422,21 @@ function buildStyle() {
     { id: 'ess-fill', type: 'fill', source: 'ess', layout: vis(essOn), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.32 } },
     { id: 'ess-ligne', type: 'line', source: 'ess', layout: vis(essOn), paint: { 'line-color': ['get', 'c'], 'line-width': 1.6 } },
     { id: 'zone-ligne', type: 'line', source: 'zone', layout: vis(!terre.lots.length), paint: { 'line-color': '#F7DBA7', 'line-width': 1.2, 'line-opacity': 0.5, 'line-dasharray': [4, 3] } },
-    { id: 'lots-fill', type: 'fill', source: 'lots', layout: vis(lotsOn), paint: { 'fill-color': '#FFE14D', 'fill-opacity': ['case', ['==', ['get', 'choisi'], true], 0.10, 0.0] } },
+    { id: 'lots-fill', type: 'fill', source: 'lots', layout: vis(lotsOn), paint: { 'fill-color': '#B8B06A', 'fill-opacity': ['case', ['==', ['get', 'choisi'], true], 0.16, 0.0] } },
     { id: 'lots-halo', type: 'line', source: 'lots', filter: ['!=', ['get', 'voisin'], true], layout: vis(lotsOn), paint: { 'line-color': '#000', 'line-opacity': 0.6, 'line-width': ['case', ['==', ['get', 'choisi'], true], 6, 3] } },
     { id: 'voisins-fill', type: 'fill', source: 'lots', filter: ['==', ['get', 'voisin'], true], layout: vis(lotsOn), paint: { 'fill-color': '#FF9A4D', 'fill-opacity': 0.08 } },
     { id: 'voisins-halo', type: 'line', source: 'lots', filter: ['==', ['get', 'voisin'], true], layout: vis(lotsOn), paint: { 'line-color': '#000', 'line-opacity': 0.6, 'line-width': 4 } },
     { id: 'voisins-ligne', type: 'line', source: 'lots', filter: ['==', ['get', 'voisin'], true], layout: vis(lotsOn), paint: { 'line-color': '#FF9A4D', 'line-width': 2, 'line-dasharray': [3, 2] } },
-    { id: 'lots-ligne', type: 'line', source: 'lots', filter: ['!=', ['get', 'voisin'], true], layout: vis(lotsOn), paint: { 'line-color': ['case', ['==', ['get', 'choisi'], true], '#FFE14D', '#F2F2F2'], 'line-width': ['case', ['==', ['get', 'choisi'], true], 3, 1.2], 'line-opacity': ['case', ['==', ['get', 'choisi'], true], 1, 0.75] } },
+    { id: 'lots-ligne', type: 'line', source: 'lots', filter: ['!=', ['get', 'voisin'], true], layout: vis(lotsOn), paint: { 'line-color': ['case', ['==', ['get', 'choisi'], true], '#E6D69C', '#D8D4C4'], 'line-width': ['case', ['==', ['get', 'choisi'], true], 3.5, 1.1], 'line-opacity': ['case', ['==', ['get', 'choisi'], true], 1, 0.6] } },
     { id: 'lignes-halo', type: 'line', source: 'lignes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#000', 'line-opacity': 0.5, 'line-width': ['+', ['get', 'w'], 2] } },
     ...Object.entries(LIGNES).map(([k, t]) => ({ id: 'ligne-' + k, type: 'line', source: 'lignes', filter: ['==', ['get', 'type'], k],
       layout: { 'line-cap': t.d ? 'butt' : 'round', 'line-join': 'round' }, paint: Object.assign({ 'line-color': t.c, 'line-width': t.w }, t.d ? { 'line-dasharray': t.d } : {}) })),
-    { id: 'cible', type: 'line', source: 'cible', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#FF7A2E', 'line-width': 7, 'line-opacity': 0.9 } },
+    { id: 'cible', type: 'line', source: 'cible', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#E8893A', 'line-width': 7, 'line-opacity': 0.9 } },
     { id: 'cible-pied', type: 'line', source: 'cible', filter: ['==', ['get', 'k'], 'pied'], paint: { 'line-color': '#FFFFFF', 'line-width': 2, 'line-dasharray': [1, 1] } },
-    { id: 'coins', type: 'circle', source: 'coins', layout: vis(lotsOn), minzoom: 13.5, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3, 18, 7], 'circle-color': '#FF7A2E', 'circle-stroke-color': '#000', 'circle-stroke-width': 1.5 } },
+    { id: 'coins', type: 'circle', source: 'coins', layout: vis(lotsOn), minzoom: 13.5, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 4, 18, 9], 'circle-color': '#15160F', 'circle-stroke-color': '#E6D69C', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 14, 1.5, 18, 3] } },
+    { id: 'coins-c', type: 'circle', source: 'coins', layout: vis(lotsOn), minzoom: 15, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 1.5, 18, 3.5], 'circle-color': '#E6D69C' } },
     { id: 'lots-num', type: 'symbol', source: 'etiq', filter: ['==', ['get', 'k'], 'lot'], layout: Object.assign(vis(lotsOn), { 'text-field': ['get', 't'], 'text-font': [FONT], 'text-size': ['case', ['==', ['get', 'choisi'], true], 14, 11], 'text-allow-overlap': false }),
-      paint: { 'text-color': ['case', ['==', ['get', 'choisi'], true], '#FFE14D', ['==', ['get', 'voisin'], true], '#FF9A4D', '#FFFFFF'], 'text-halo-color': '#000', 'text-halo-width': 1.6 } },
+      paint: { 'text-color': ['case', ['==', ['get', 'choisi'], true], '#F2E3B0', ['==', ['get', 'voisin'], true], '#E8893A', '#E8E6DA'], 'text-halo-color': '#000', 'text-halo-width': 1.8 } },
     { id: 'ess-nom', type: 'symbol', source: 'etiq', filter: ['==', ['get', 'k'], 'ess'], minzoom: 15, layout: Object.assign(vis(essOn), { 'text-field': ['get', 't'], 'text-font': [FONT], 'text-size': 11 }),
       paint: { 'text-color': ['get', 'c'], 'text-halo-color': '#000', 'text-halo-width': 1.4 } },
     { id: 'baux', type: 'raster', source: 'baux', minzoom: 12, layout: vis(lotsOn), paint: { 'raster-opacity': 0.95 } },
@@ -418,7 +448,28 @@ function buildStyle() {
     paint: { 'text-color': '#ECE6D6', 'text-halo-color': '#14170F', 'text-halo-width': 1.4 } },
     { id: 'noms-eau', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 11, layout: { 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 11 },
     paint: { 'text-color': '#8FC7E0', 'text-halo-color': '#14170F', 'text-halo-width': 1.2 } });
+  // Styles OpenFreeMap (Sombre, Clair, Liberty) : on prend leur fond et on met nos couches par-dessus
+  const ofm = STYLES_OFM[fond] && stylesOfm[fond];
+  if (ofm) {
+    const base = JSON.parse(JSON.stringify(ofm));
+    Object.values(base.sources).forEach((src) => { if (src.type === 'vector' && tpl) { delete src.url; src.tiles = [tpl]; src.minzoom = 0; src.maxzoom = 14; } });
+    const i = layers.findIndex((l) => l.id === 'relief');
+    const nos = layers.slice(i).filter((l) => !['noms-routes', 'lieux', 'noms-eau'].includes(l.id) && l.source !== 'omt');
+    const src = Object.assign({}, sources); delete src.omt;
+    return { version: 8, glyphs: base.glyphs || GLYPHS, sprite: base.sprite, sources: Object.assign(base.sources, src), layers: base.layers.concat(nos) };
+  }
+  if (fond === 'otm') { sources.otm = { type: 'raster', tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://b.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 17, attribution: 'Style © OpenTopoMap (CC-BY-SA) · © OpenStreetMap' };
+    layers.splice(layers.findIndex((l) => l.id === 'satellite'), 0, { id: 'otm', type: 'raster', source: 'otm', paint: { 'raster-brightness-max': 0.95 } }); }
   return { version: 8, glyphs: GLYPHS, sources, layers };
+}
+/* Styles OpenFreeMap : téléchargés une fois et gardés pour le hors ligne */
+const STYLES_OFM = { dark: 'https://tiles.openfreemap.org/styles/dark', positron: 'https://tiles.openfreemap.org/styles/positron', liberty: 'https://tiles.openfreemap.org/styles/liberty' };
+const stylesOfm = {};
+async function chargerStyleOfm(f) {
+  if (stylesOfm[f]) return true;
+  try { const c = localStorage.getItem('mt.style.' + f); if (c) { stylesOfm[f] = JSON.parse(c); return true; } } catch (e) {}
+  if (!navigator.onLine) return false;
+  try { const j = await (await fetch(STYLES_OFM[f])).json(); stylesOfm[f] = j; try { localStorage.setItem('mt.style.' + f, JSON.stringify(j)); } catch (e) {} return true; } catch (e) { return false; }
 }
 function reloadStyle() { if (map) { map.setStyle(buildStyle()); } }
 function renderData() {
@@ -437,7 +488,7 @@ function renderMarkers() {
   terre.points.forEach((p) => {
     if (!visible(p)) return;
     const t = POINTS[p.type] || POINTS.autre;
-    const el = document.createElement('div'); el.className = 'pin' + (p.vis === 'moi' ? ' moi' : ''); el.textContent = t.i;
+    const el = document.createElement('div'); el.className = 'pin' + (p.vis === 'moi' ? ' moi' : ''); el.innerHTML = t.i;
     el.addEventListener('click', (e) => { e.stopPropagation(); fichePoint(p); });
     markers.push(new maplibregl.Marker({ element: el }).setLngLat(p.coord).addTo(map));
   });
@@ -501,6 +552,7 @@ function onPos(p) {
   const box = $('gps-box'); box.hidden = false;
   box.innerHTML = 'GPS ±' + Math.round(a) + ' m' + (fixes.length >= 4 ? '<br><span style="color:#9BC26B">moyenne ' + fixes.length + ' pos. ±' + acc.toFixed(1).replace('.', ',') + ' m</span>' : '');
   if (follow) map.easeTo({ center: raw, duration: 500 });
+  majHud();
   if (!$('ligne').hidden) majLigne();
 }
 function moyenne(list) {
@@ -658,7 +710,7 @@ function ficheLot(lot, ll) {
   if (owner) act.push([choisi ? 'RETIRER DE NOTRE TERRE' : 'AJOUTER À NOTRE TERRE', () => { toggleLot(lot); ficheLot(lot, ll); }, choisi ? 'ghost' : '']);
   if (owner && !choisi) act.push([voisin ? 'RETIRER DES VOISINS' : 'MARQUER VOISIN', () => { const i = terre.voisins.indexOf(lot); if (i >= 0) terre.voisins.splice(i, 1); else terre.voisins.push(lot); toucherMeta(); saveTerre(); ficheLot(lot, ll); }, 'ghost']);
   const bail = (terre.baux || []).find((b) => b.lot === lot);
-  fiche('<h3>' + (bail ? '🏕️ ' + esc(bail.desc || 'Bail') : 'Lot ' + esc(lot)) + '</h3><p class="muted">' + (choisi ? 'Fait partie de la terre' : voisin ? 'Terre voisine' : 'Lot voisin') + ' · ' + fmtHa(a) + '</p>' +
+  fiche('<h3>' + (bail ? '<span class="h-ic">' + ICO.bail + '</span>' + esc(bail.desc || 'Bail') : 'Lot ' + esc(lot)) + '</h3><p class="muted">' + (choisi ? 'Fait partie de la terre' : voisin ? 'Terre voisine' : 'Lot voisin') + ' · ' + fmtHa(a) + '</p>' +
     (bail ? '<p class="small muted">' + (bail.trace ? 'Limites tracées par toi à partir du plan du bail.' : 'Contour publié par le gouvernement.') + ' Seul un arpenteur-géomètre fixe la limite.</p>'
       : '<p class="small muted">Superficie calculée sur le plan du cadastre (illustratif). Seul un arpenteur-géomètre fixe la limite.</p>'), act);
 }
@@ -699,12 +751,12 @@ function bind(id, fn) { const el = $(id); if (el) el.onclick = fn; }
 function menuAjout() {
   if (!peutModifier()) { toast('Tu as accès à cette terre en lecture seulement.'); return; }
   sheet('<h2>AJOUTER</h2><div class="grid2">' +
-    '<button class="choix" id="a-point"><i>📍</i>Point</button>' +
-    '<button class="choix" id="a-repere"><i>⊕</i>Repère d\'arpentage</button>' +
-    '<button class="choix" id="a-zone"><i>▰</i>Zone d\'essence</button>' +
-    '<button class="choix" id="a-ligne"><i>〰</i>Ligne (ruisseau, chemin…)</button>' +
-    '<button class="choix" id="a-trace"><i>👣</i>Ligne en marchant</button>' +
-    (owner ? '<button class="choix" id="a-lots"><i>▦</i>Choisir nos lots</button>' : '') +
+    '<button class="choix" id="a-point"><i>' + ICO.point + '</i>Point</button>' +
+    '<button class="choix" id="a-repere"><i>' + ICO.repere + '</i>Repère d\'arpentage</button>' +
+    '<button class="choix" id="a-zone"><i>' + ICO.zone + '</i>Zone d\'essence</button>' +
+    '<button class="choix" id="a-ligne"><i>' + ICO.ligne + '</i>Ligne (ruisseau, chemin…)</button>' +
+    '<button class="choix" id="a-trace"><i>' + ICO.trace + '</i>Ligne en marchant</button>' +
+    (owner ? '<button class="choix" id="a-lots"><i>' + ICO.lots + '</i>Choisir nos lots</button>' : '') +
     '</div><div class="note">Touche la carte pour placer les sommets, ou utilise « ICI (GPS) » pour ajouter ta position (moyenne si tu restes immobile).</div>');
   bind('a-point', () => debutOutil('point'));
   bind('a-repere', () => debutOutil('repere'));
@@ -718,7 +770,7 @@ function menuListe() {
   const zones = terre.zones.map((z) => { const e = ESSENCES[z.essence] || ESSENCES.autre;
     return '<div class="item" data-z="' + z.id + '"><span class="sw" style="background:' + e.c + '"></span><div class="t"><b>' + esc(z.nom || e.nom) + '</b><span>' + esc(e.nom) + ' · ' + fmtHa(areaM2(ferme(z.coords))) + '</span></div></div>'; }).join('');
   const pts = terre.points.filter(visible).map((p) => { const t = POINTS[p.type] || POINTS.autre;
-    return '<div class="item" data-p="' + p.id + '"><span>' + t.i + '</span><div class="t"><b>' + esc(p.nom || t.nom) + '</b><span>' + esc(t.nom) + (pos ? ' · ' + fmtM(dist(pos, p.coord)) : '') + '</span></div></div>'; }).join('');
+    return '<div class="item" data-p="' + p.id + '"><span class="ic">' + t.i + '</span><div class="t"><b>' + esc(p.nom || t.nom) + '</b><span>' + esc(t.nom) + (pos ? ' · ' + fmtM(dist(pos, p.coord)) : '') + '</span></div></div>'; }).join('');
   const lg = terre.lignes.map((l) => { const t = LIGNES[l.type] || LIGNES.autre;
     return '<div class="item" data-l="' + l.id + '"><span class="sw" style="background:' + t.c + '"></span><div class="t"><b>' + esc(l.nom || t.nom) + '</b><span>' + esc(t.nom) + ' · ' + fmtM(lenM(l.coords)) + '</span></div></div>'; }).join('');
   // superficie par essence
@@ -878,7 +930,8 @@ async function telecharger() {
     const b1 = zoneBbox(400), b2 = zoneBbox(3000), b3 = zoneBbox(15000);
     const vect = tuiles(b3, 8, 10).concat(tuiles(b2, 11, 12), tuiles(b1, 13, 14)).map((t) => tileUrl(tpl, t));
     ['0-255', '256-511', '8192-8447'].forEach((r) => vect.push(GLYPHS.replace('{fontstack}', encodeURIComponent(FONT)).replace('{range}', r)));
-    const sat = tuiles(zoneBbox(1500), 12, 14).concat(tuiles(b1, 15, 18)).map((t) => tileUrl(SAT_TILES, t));
+    const sat = tuiles(zoneBbox(1500), 12, 14).concat(tuiles(b1, 15, 18)).map((t) => tileUrl(SAT_TILES, t))
+      .concat(tuiles(zoneBbox(1500), 10, 14).map((t) => tileUrl(DEM_TILES, t)));
     const n = vect.length + sat.length; let off = 0;
     const prog = (d) => { bar.style.width = Math.round((off + d) / n * 100) + '%'; txt.textContent = (off + d) + ' / ' + n + ' tuiles'; };
     const a = await fetchToCache(vect, TILE_CACHE, prog); off = vect.length;
@@ -987,7 +1040,7 @@ function texteAbonnement() {
 function debutChoixLots() {
   fermerSheet(); fermerFiche();
   if (!owner) { toast('Seul le propriétaire de la terre choisit les lots.'); return; }
-  pickLots = true; lotsOn = true; renderData(); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num'], true); setLayerVis(['coins'], false);
+  pickLots = true; lotsOn = true; renderData(); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num'], true); setLayerVis(['coins', 'coins-c'], false);
   if (map.getLayer('lots-fill')) map.setPaintProperty('lots-fill', 'fill-opacity', ['case', ['==', ['get', 'choisi'], true], 0.3, 0.05]);
   outilUI(cadastre ? 'Touche les lots de ta terre (jaune = choisi). Pas là ? Déplace la carte puis CHARGER ICI.'
     : 'Trouve ta terre : 🔎 CHERCHER (adresse, lac, municipalité ou n° de lot) ou zoome sur la carte, puis CHARGER ICI.', {});
@@ -1022,7 +1075,7 @@ function ficheBail(p, ll) {
   const act = [];
   if (owner && !deja) act.push(['TRACER LES LIMITES DE MON BAIL', () => { if (pickLots) finChoixLots(); outil = null; debutOutil('bail'); outil.bailId = id; outil.desc = p.Description_droit;
     if (map.getZoom() < 16.5) map.easeTo({ center: ll, zoom: 17 }); }]);
-  fiche('<h3>🏕️ Bail — ' + esc(String(p.Description_droit || 'droit foncier').replace(/^Fins d[e']\s?/i, '')) + '</h3><p class="muted small">Terres du domaine de l\'État' + (p.Nom_organisme_actuel ? ' · géré par ' + esc(p.Nom_organisme_actuel) : '') + (d ? ' · depuis le ' + d : '') + '</p>' +
+  fiche('<h3><span class="h-ic">' + ICO.bail + '</span>Bail — ' + esc(String(p.Description_droit || 'droit foncier').replace(/^Fins d[e']\s?/i, '')) + '</h3><p class="muted small">Terres du domaine de l\'État' + (p.Nom_organisme_actuel ? ' · géré par ' + esc(p.Nom_organisme_actuel) : '') + (d ? ' · depuis le ' + d : '') + '</p>' +
     (deja ? '<p class="small">Ce bail fait déjà partie de ta terre.</p>' : surf
       ? '<p class="small">Si c\'est ton bail, touche <b>TRACER LES LIMITES</b> puis touche ses coins en suivant le contour affiché sur la carte.</p>'
       : '<p class="small">Le gouvernement publie seulement le <b>point au centre</b> de ce bail. Si c\'est ton bail, trace son contour en touchant ses coins (aide-toi du plan joint à ton bail).</p>') +
@@ -1113,7 +1166,7 @@ function toggleLot(lot) {
   if (pickLots) $('outil-txt').textContent = terre.lots.length + ' lot(s) choisi(s) : ' + terre.lots.join(', ');
 }
 function finChoixLots() {
-  pickLots = false; $('outil').hidden = true; setLayerVis(['coins'], lotsOn);
+  pickLots = false; $('outil').hidden = true; setLayerVis(['coins', 'coins-c'], lotsOn);
   if (map.getLayer('lots-fill')) map.setPaintProperty('lots-fill', 'fill-opacity', ['case', ['==', ['get', 'choisi'], true], 0.10, 0.0]);
   buildRings();
   if (terre.lots.length && rings.length) {
@@ -1172,7 +1225,7 @@ function finOutil() {
   if (o.kind === 'bail') ajoutBail(o.bailId, { type: 'Polygon', coordinates: [ferme(c)] }, o.desc, true);
   if (o.kind === 'ligne' || o.kind === 'trace') formLigne({ id: null, type: o.kind === 'trace' ? 'ruban' : 'ruisseau', coords: c });
 }
-function opts(obj, cur) { return Object.entries(obj).map(([k, v]) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc((v.i ? v.i + ' ' : '') + v.nom) + '</option>').join(''); }
+function opts(obj, cur) { return Object.entries(obj).map(([k, v]) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc(v.nom) + '</option>').join(''); }
 // coin du cadastre le plus proche (coordonnées non décalées) pour un repère
 function coinProche(ll) {
   let best = null;
@@ -1251,10 +1304,38 @@ function formLigne(l) {
 }
 
 /* ---------- Statut, mises à jour ---------- */
+const FONDS = {
+  sat: { nom: 'SAT', titre: 'Satellite', d: 'Imagerie aérienne du Québec. Idéal pour voir les coupes, champs et chemins.' },
+  otm: { nom: 'TOPO', titre: 'Topo OpenTopoMap', d: 'Carte topo faite avec OpenStreetMap : courbes de niveau, relief ombré, sentiers et chemins.' },
+  nuit: { nom: 'NUIT', titre: 'Nuit / relief', d: 'Carte sombre avec relief ombré : reposant pour les yeux, idéal la nuit et au lever du jour.' },
+  dark: { nom: 'SOMBRE', titre: 'Sombre (OpenFreeMap Dark)', d: 'Carte noire très épurée : seulement les routes et les noms, tes lots ressortent au maximum.' },
+  positron: { nom: 'CLAIR', titre: 'Clair (OpenFreeMap Positron)', d: 'Carte gris pâle épurée, très lisible au soleil.' },
+  liberty: { nom: 'RUES', titre: 'Routière (OpenFreeMap Liberty)', d: 'Carte routière en couleurs avec bâtiments et numéros de routes.' },
+};
+function majBoutonFond() { const b = $('b-sat'); if (!b) return; b.querySelector('span').textContent = FONDS[fond].nom; b.classList.add('on'); }
+async function changerFond(f) {
+  const avant = fond;
+  if (STYLES_OFM[f] && !(await chargerStyleOfm(f))) { toast('Cette carte demande du réseau la première fois.'); return; }
+  fond = f; try { localStorage.setItem('mt.fond', JSON.stringify(f)); } catch (e) {}
+  const special = (x) => !!STYLES_OFM[x] || x === 'otm';
+  if (special(f) || special(avant)) { reloadStyle(); majBoutonFond(); return; }
+  setLayerVis(['satellite'], f === 'sat'); setLayerVis(['relief'], f === 'nuit');
+  majBoutonFond();
+}
+function menuFond() {
+  sheet('<h2>FOND DE CARTE</h2>' + Object.entries(FONDS).map(([k, v]) => '<div class="item fond-it' + (k === fond ? ' sel' : '') + '" data-f="' + k + '"><span class="ic">' + (k === fond ? ICO.repere : ICO.lots) + '</span><div class="t"><b>' + v.titre + '</b><span>' + v.d + '</span></div></div>').join('') +
+    '<p class="small muted">Satellite © Gouvernement du Québec. Topo © OpenTopoMap. Relief : AWS Terrain Tiles. Fonds : OpenFreeMap / OpenStreetMap.</p>');
+  $('sheet').querySelectorAll('.fond-it').forEach((it) => { it.onclick = () => { changerFond(it.dataset.f); fermerSheet(); }; });
+}
+function majHud() {
+  const h = $('hud'); if (!h) return;
+  const d = new Date(), t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  h.textContent = 'GPS: ' + (pos ? '±' + Math.round(acc || 0) + ' M // ' + pos[1].toFixed(4) + ' N ' + Math.abs(pos[0]).toFixed(4) + ' O' : '—') + ' // ' + t;
+}
 function refreshStatus() {
   const n = $('st-net');
   if (!navigator.onLine) { n.textContent = store.get('horsLigne') ? 'HORS LIGNE ✓' : 'HORS LIGNE'; n.className = 'pill ' + (store.get('horsLigne') ? 'ok' : 'off'); }
-  else { n.textContent = store.get('dirty') ? 'À ENVOYER' : 'SYNCHRO ✓'; n.className = 'pill ok'; }
+  else { n.textContent = store.get('dirty') ? '↻ À ENVOYER' : '↻ SYNC'; n.className = 'pill ok'; }
   $('st-owner').hidden = !role; $('st-owner').textContent = { proprio: 'PROPRIO', editeur: 'INVITÉ', lecteur: 'LECTURE' }[role] || '';
 }
 function registerSW() {
@@ -1306,6 +1387,7 @@ async function boot() {
   if (zone) { const c = zone.geometry.coordinates[0]; LAT0 = c.reduce((s2, p) => s2 + p[1], 0) / c.length; }
   await loadCadastre();
   buildRings();
+  if (STYLES_OFM[fond] && !(await chargerStyleOfm(fond))) fond = 'sat';
   initMap();
   map.on('load', () => { if (terre.lots.length || zone) fitZone(); });
   // fond de carte (sans satellite) : adresse des tuiles OpenFreeMap, gardée pour le hors ligne
@@ -1315,11 +1397,15 @@ async function boot() {
   majTitre(); refreshStatus();
 
   $('logo').onclick = menuTerres;
-  $('b-sat').onclick = () => { satOn = !satOn; $('b-sat').classList.toggle('on', satOn); setLayerVis(['satellite'], satOn); };
-  $('b-lots').onclick = () => { lotsOn = !lotsOn; $('b-lots').classList.toggle('on', lotsOn); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num', 'coins', 'voisins-fill', 'voisins-halo', 'voisins-ligne', 'baux'], lotsOn); };
+  $('b-sat').onclick = menuFond; majBoutonFond();
+  $('b-lots').onclick = () => { lotsOn = !lotsOn; $('b-lots').classList.toggle('on', lotsOn); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num', 'coins', 'coins-c', 'voisins-fill', 'voisins-halo', 'voisins-ligne', 'baux'], lotsOn); };
   $('b-ess').onclick = () => { essOn = !essOn; $('b-ess').classList.toggle('on', essOn); setLayerVis(['ess-fill', 'ess-ligne', 'ess-nom'], essOn); };
   $('b-zone').onclick = fitZone;
   $('b-cherche').onclick = () => rechercher();
+  $('b-zin').onclick = () => map.zoomIn(); $('b-zout').onclick = () => map.zoomOut();
+  map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
+  map.once('idle', () => { const at = document.querySelector('.maplibregl-ctrl-attrib'); if (at) at.classList.remove('maplibregl-compact-show'); });
+  majHud(); setInterval(majHud, 20000);
   $('b-loc').onclick = () => {
     follow = !follow; $('b-loc').classList.toggle('on', follow); startGps();
     if (follow && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 16.5) }); else if (follow) toast('Recherche du GPS…');
@@ -1342,6 +1428,6 @@ async function boot() {
       '<p class="small muted">Cherche une adresse, un lac, une municipalité ou un numéro de lot (🔎), ou zoome sur ta terre, puis touche « CHARGER ICI » et sélectionne tes lots.</p><div class="note">' + AVIS + '</div>' +
       '<div class="row"><button class="btn" id="bv-go">CHOISIR MES LOTS</button></div>'); bind('bv-go', debutChoixLots); }, 700);
   } else if (!cadastre) toast(navigator.onLine ? 'Impossible de charger le cadastre pour l\'instant.' : 'Hors ligne : ouvre l\'app une fois avec du réseau pour charger les lots.', 4500);
-  else if (!store.get('horsLigne')) setTimeout(() => toast('Astuce : MENU → Télécharger la terre hors ligne avant d\'aller en forêt.', 4500), 1500);
+  else if (!store.get('horsLigne')) setTimeout(() => toast('CONSEIL : MENU → Télécharger la carte hors ligne avant d\'aller en forêt.', 5000), 1500);
 }
 boot().catch((e) => { console.error('[MT] démarrage', e); document.body.insertAdjacentHTML('afterbegin', '<p style="padding:40px 20px;position:relative;z-index:99">Erreur au démarrage. Reconnecte-toi au réseau et rouvre l\'app.</p>'); });
