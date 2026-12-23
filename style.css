@@ -266,3 +266,8 @@ details.grp .n{background:rgba(226,210,155,.15);border-radius:10px;padding:2px 8
 .g-it .row{display:flex;gap:8px}.g-it .row .btn{flex:1}
 .item.g-actif{border:1px solid #FFC83D;border-radius:10px}
 .btn.wide{width:100%;margin:6px 0}
+
+/* 0.7.7 — modifier le tracé */
+.vx{width:22px;height:22px;border-radius:50%;background:#E2D29B;border:3px solid #111;box-shadow:0 0 0 2px #E2D29B;cursor:grab;touch-action:none}
+.vx.sel{background:#FF5A3C;box-shadow:0 0 0 3px #FF5A3C}
+.vm{width:20px;height:20px;border-radius:50%;background:rgba(17,17,17,.85);border:2px solid #E2D29B;color:#E2D29B;font:700 15px/16px sans-serif;text-align:center;opacity:.85}

@@ -64,13 +64,14 @@ function ecranForfaits(focus, raison) {
 
 /* ---------- Invitation par lien ---------- */
 function jeton() { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 18); }
-async function lienInvitation(role) {
+async function lienInvitation(role, portee) {
   if (!exiger('base', 'Inviter des amis')) return;
   if (besoinReseau('L\'invitation')) return;
   const token = jeton();
-  const { error } = await sb.from('invitations').insert({ token, terre_id: terreId, role });
+  if (typeof synchro === 'function') await synchro(); // les secteurs des éléments doivent être à jour sur le serveur
+  const { error } = await sb.from('invitations').insert({ token, terre_id: terreId, role, portee: portee || null });
   if (error) { toast('Erreur : ' + error.message, 4000); return; }
-  const lien = URL_APP + '?invite=' + token, nomT = terre.nom || (terreRow && terreRow.nom) || 'ma terre';
+  const lien = URL_APP + '?invite=' + token, nomT = portee ? nomsPortee(portee) : (terre.nom || (terreRow && terreRow.nom) || 'ma terre');
   const qui = (user.user_metadata && (user.user_metadata.given_name || user.user_metadata.full_name)) || 'Un ami';
   const txt = qui + ' t\'invite sur MonTerritoire pour voir « ' + nomT + ' »' + (itineraires().length ? ' et te faire guider par GPS jusqu\'à destination, même sans réseau' : '') + '.\n\n' +
     '1. Ouvre ce lien dans Safari (iPhone) ou Chrome (Android) : ' + lien + '\n2. Connecte-toi avec Google.\n3. Ajoute l\'app à ton écran d\'accueil (Partager → « Sur l\'écran d\'accueil »).\n\nC\'est gratuit.';

@@ -156,7 +156,7 @@ function flecheConsigne(t) {
 function gpsVitesse() { return (window.__vitesse || 0); }
 function dire(t) {
   if (store.get('voixOff') || !('speechSynthesis' in window)) return;
-  try { const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-CA'; u.rate = 1.02; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+  try { const u = new SpeechSynthesisUtterance(typeof tr === 'function' ? tr(t) : t); u.lang = LANGUE === 'en' ? 'en-CA' : 'fr-CA'; u.rate = 1.02; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
 }
 
 /* ---------- Hors ligne : ce qui fonctionne ---------- */
