@@ -99,10 +99,17 @@ async function reliefGrille(G) {
 async function eauOsm(G) {
   const bb = [G.s, G.w, G.n, G.e].map((v) => v.toFixed(5)).join(',');
   const q = '[out:json][timeout:20];(way["natural"="water"](' + bb + ');relation["natural"="water"](' + bb + ');way["waterway"="riverbank"](' + bb + ');way["natural"="wetland"](' + bb + ');relation["natural"="wetland"](' + bb + ');way["waterway"~"river|stream"](' + bb + '););out geom;';
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 22000);
+  // plusieurs serveurs Overpass : le principal est souvent surchargé (erreur 502)
+  const SERVEURS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  let j = null;
+  for (const srv of SERVEURS) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+    try { const r = await fetch(srv, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal }); if (r.ok) { j = await r.json(); if (j && j.elements) break; } } catch (e) {} finally { clearTimeout(t); }
+    j = null;
+  }
+  if (!j) return null; // inconnu (serveurs indisponibles)
   try {
-    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
-    const j = await r.json(), feats = [];
+    const feats = [];
     const ll = (g) => g.map((p) => [p.lon, p.lat]);
     const coller = (lignes) => { // relie les morceaux de contour d'une relation en anneaux fermés
       const anneaux = [], reste = lignes.map((l) => l.slice());
@@ -121,7 +128,7 @@ async function eauOsm(G) {
       if (e.type === 'relation' && e.members) coller(e.members.filter((m) => m.role === 'outer' && m.geometry).map((m) => ll(m.geometry))).forEach((a) => feats.push({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [a] } }));
     });
     return feats;
-  } catch (e) { return []; } finally { clearTimeout(t); }
+  } catch (e) { return null; }
 }
 
 /* ---------- 4. Vent (Open-Meteo) ---------- */
@@ -187,10 +194,12 @@ async function analyserTerritoire(z) {
     const cle = [G.w, G.s, G.e, G.n].map((v) => v.toFixed(4)).join(','), c0 = ANA.cache[z.id];
     const [rep, relief, vent, osm] = await Promise.all([
       c0 && c0.cle === cle ? { data: c0.data } : sb.functions.invoke('ecofor', { body: { bbox: [G.w, G.s, G.e, G.n] } }),
-      c0 && c0.cle === cle ? c0.relief : reliefGrille(G), ventPrevu(centre(zc)), c0 && c0.cle === cle ? c0.osm : eauOsm(G)]);
+      c0 && c0.cle === cle ? c0.relief : reliefGrille(G), ventPrevu(centre(zc)), c0 && c0.cle === cle && c0.osm ? c0.osm : eauOsm(G)]);
     if (rep.error || !rep.data || rep.data.error) throw new Error((rep.data && rep.data.error) || (rep.error && rep.error.message) || 'Service indisponible');
-    ANA.cache[z.id] = { cle, data: rep.data, relief, osm };
-    rep.data.osm = osm;
+    let eau = osm;
+    if (eau) store.set('eau.' + z.id, eau); else eau = store.get('eau.' + z.id);
+    ANA.cache[z.id] = { cle, data: rep.data, relief, osm: eau };
+    rep.data.osm = eau || [];
     const res = calculer(z, G, rep.data, relief, vent, dep);
     store.set('analyse.' + z.id, res);
     fermerAttente(); afficherAnalyse(res);
@@ -251,7 +260,7 @@ function calculer(z, G, D, relief, vent, dep) {
   const dNour = (i, j) => { for (let rr = 0; rr <= r(300); rr++) for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== rr) continue; const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.ny && nour[jj * G.nx + ii] >= 0.8) return { d: rr * G.cell, q: deBois(jj * G.nx + ii) }; } return null; };
   // postes et trajets
   const chemins = cheminsGrille(G, D);
-  const res = { id: z.id, nom: z.nom || 'Territoire', date: new Date().toISOString(), cell: G.cell, bbox: [G.w, G.s, G.e, G.n], nx: G.nx, ny: G.ny,
+  const res = { eauInconnue: !(D.osm && D.osm.length), id: z.id, nom: z.nom || 'Territoire', date: new Date().toISOString(), cell: G.cell, bbox: [G.w, G.s, G.e, G.n], nx: G.nx, ny: G.ny,
     vent, depart: dep, couvert: connu / N, image: imageChaleur(Sl, dedans, G), spots: [] };
   spots.forEach((s, k) => {
     const ll = G.ll(s.i, s.j), q = deBois(s.c), de = dEau(s.i, s.j), da = dAbri(s.i, s.j), dn = dNour(s.i, s.j);
@@ -369,6 +378,7 @@ function afficherAnalyse(res) {
     (v ? '<p class="small"><b>Vent prévu</b> ' + esc(v.quand) + ' : du ' + dir8(v.de) + ' (' + Math.round(v.de) + '°), ' + v.kmh + ' km/h. Les postes sont placés sous le vent des zones.</p>' : '<p class="small muted">Vent indisponible : postes et trajets non calculés.</p>') +
     (res.depart ? '<p class="small">Trajets depuis « ' + esc(res.depart.nom) + ' » : <span style="color:#B6F23A">pointillé vert</span> = chemin vers chaque poste (P1, P2…), <span style="color:#3FE0FF">bleu</span> = promenade de chasse, blanc = trajet vers une de tes caches.</p>' : '<p class="small" style="color:#E8893A">Place ton point de départ (où tu stationnes) pour obtenir les trajets.</p>') +
     '<div class="ana-liste">' + (res.spots.length ? res.spots.map((s) => '<div class="item" data-n="' + s.n + '"><span class="ana-no">' + s.n + '</span><div class="t"><b>Zone chaude ' + s.n + ' · ' + s.note + '/100</b><span>' + esc(s.raisons.slice(0, 2).join(' · ')) + '</span></div></div>').join('') : '<p class="muted small">Aucune zone forte dans ce territoire.</p>') + '</div>' +
+    (res.eauInconnue ? '<p class="small" style="color:#FF6B4A">⚠ Les lacs n\'ont pas pu être chargés (serveur occupé) : les trajets pourraient traverser l\'eau. Relance l\'analyse dans quelques minutes.</p>' : '') +
     blocCaches(res) + blocPromenade(res) +
     (res.couvert < 0.6 ? '<p class="small" style="color:#E8893A">Données forestières incomplètes pour ' + Math.round((1 - res.couvert) * 100) + ' % du secteur : résultat moins fiable.</p>' : '') +
     '<p class="small muted">Potentiel d\'habitat calculé avec la carte écoforestière du MRNF (CC-BY 4.0), l\'eau d\'OpenStreetMap (ODbL), le relief et la météo. Ce n\'est pas une garantie de présence. Analyse du ' + new Date(res.date).toLocaleDateString('fr-CA') + '.</p>',
