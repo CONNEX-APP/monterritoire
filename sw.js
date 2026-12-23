@@ -1,5 +1,5 @@
 /* Service worker — MonTerritoire */
-const VERSION = '0.2.7';
+const VERSION = '0.2.8';
 const APP_CACHE = 'app-' + VERSION;
 const TILE_CACHE = 'tuiles-v1', SAT_CACHE = 'satellite-v1', FONT_CACHE = 'polices-v1', DATA_CACHE = 'donnees-v1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/supabase.js',
