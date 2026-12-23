@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.2.1-essai';
+const APP_VERSION = '0.2.2-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -450,7 +450,28 @@ function buildStyle() {
     paint: { 'text-color': '#ECE6D6', 'text-halo-color': '#14170F', 'text-halo-width': 1.4 } },
     { id: 'noms-eau', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 11, layout: { visibility: fond.startsWith('topo') ? 'none' : 'visible', 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 11 },
     paint: { 'text-color': '#8FC7E0', 'text-halo-color': '#14170F', 'text-halo-width': 1.2 } });
+  // Styles OpenFreeMap (Sombre, Clair, Liberty) : on prend leur fond et on met nos couches par-dessus
+  const ofm = STYLES_OFM[fond] && stylesOfm[fond];
+  if (ofm) {
+    const base = JSON.parse(JSON.stringify(ofm));
+    Object.values(base.sources).forEach((src) => { if (src.type === 'vector' && tpl) { delete src.url; src.tiles = [tpl]; src.minzoom = 0; src.maxzoom = 14; } });
+    const i = layers.findIndex((l) => l.id === 'relief');
+    const nos = layers.slice(i).filter((l) => !['noms-routes', 'lieux', 'noms-eau'].includes(l.id) && l.source !== 'omt');
+    const src = Object.assign({}, sources); delete src.omt;
+    return { version: 8, glyphs: base.glyphs || GLYPHS, sprite: base.sprite, sources: Object.assign(base.sources, src), layers: base.layers.concat(nos) };
+  }
+  if (fond === 'otm') { sources.otm = { type: 'raster', tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://b.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 17, attribution: 'Style © OpenTopoMap (CC-BY-SA) · © OpenStreetMap' };
+    layers.splice(layers.findIndex((l) => l.id === 'satellite'), 0, { id: 'otm', type: 'raster', source: 'otm', paint: { 'raster-brightness-max': 0.95 } }); }
   return { version: 8, glyphs: GLYPHS, sources, layers };
+}
+/* Styles OpenFreeMap : téléchargés une fois et gardés pour le hors ligne */
+const STYLES_OFM = { dark: 'https://tiles.openfreemap.org/styles/dark', positron: 'https://tiles.openfreemap.org/styles/positron', liberty: 'https://tiles.openfreemap.org/styles/liberty' };
+const stylesOfm = {};
+async function chargerStyleOfm(f) {
+  if (stylesOfm[f]) return true;
+  try { const c = localStorage.getItem('mt.style.' + f); if (c) { stylesOfm[f] = JSON.parse(c); return true; } } catch (e) {}
+  if (!navigator.onLine) return false;
+  try { const j = await (await fetch(STYLES_OFM[f])).json(); stylesOfm[f] = j; try { localStorage.setItem('mt.style.' + f, JSON.stringify(j)); } catch (e) {} return true; } catch (e) { return false; }
 }
 function reloadStyle() { if (map) { map.setStyle(buildStyle()); } }
 function renderData() {
@@ -1290,11 +1311,19 @@ const FONDS = {
   sat: { nom: 'SAT', titre: 'Satellite', d: 'Imagerie aérienne du Québec. Idéal pour voir les coupes, champs et chemins.' },
   topo: { nom: 'TOPO', titre: 'Topo tactique', d: 'Carte topographique 1/20 000 du Québec, assombrie : courbes de niveau, chemins forestiers, cours d\'eau.' },
   topoc: { nom: 'TOPO', titre: 'Topo couleur', d: 'La même carte topographique, en couleurs d\'origine (plus lisible au soleil).' },
+  otm: { nom: 'TOPO', titre: 'Topo OpenTopoMap', d: 'Carte topo faite avec OpenStreetMap : courbes de niveau, relief ombré, sentiers et chemins.' },
   nuit: { nom: 'NUIT', titre: 'Nuit / relief', d: 'Carte sombre avec relief ombré : reposant pour les yeux, idéal la nuit et au lever du jour.' },
+  dark: { nom: 'SOMBRE', titre: 'Sombre (OpenFreeMap Dark)', d: 'Carte noire très épurée : seulement les routes et les noms, tes lots ressortent au maximum.' },
+  positron: { nom: 'CLAIR', titre: 'Clair (OpenFreeMap Positron)', d: 'Carte gris pâle épurée, très lisible au soleil.' },
+  liberty: { nom: 'RUES', titre: 'Routière (OpenFreeMap Liberty)', d: 'Carte routière en couleurs avec bâtiments et numéros de routes.' },
 };
 function majBoutonFond() { const b = $('b-sat'); if (!b) return; b.querySelector('span').textContent = FONDS[fond].nom; b.classList.add('on'); }
-function changerFond(f) {
+async function changerFond(f) {
+  const avant = fond;
+  if (STYLES_OFM[f] && !(await chargerStyleOfm(f))) { toast('Cette carte demande du réseau la première fois.'); return; }
   fond = f; try { localStorage.setItem('mt.fond', JSON.stringify(f)); } catch (e) {}
+  const special = (x) => !!STYLES_OFM[x] || x === 'otm';
+  if (special(f) || special(avant)) { reloadStyle(); majBoutonFond(); return; }
   setLayerVis(['satellite'], f === 'sat'); setLayerVis(['topo-tac'], f === 'topo'); setLayerVis(['topo-coul'], f === 'topoc'); setLayerVis(['relief'], f === 'nuit');
   setLayerVis(['noms-routes', 'lieux', 'noms-eau'], !f.startsWith('topo'));
   majBoutonFond();
@@ -1364,6 +1393,7 @@ async function boot() {
   if (zone) { const c = zone.geometry.coordinates[0]; LAT0 = c.reduce((s2, p) => s2 + p[1], 0) / c.length; }
   await loadCadastre();
   buildRings();
+  if (STYLES_OFM[fond] && !(await chargerStyleOfm(fond))) fond = 'sat';
   initMap();
   map.on('load', () => { if (terre.lots.length || zone) fitZone(); });
   // fond de carte (sans satellite) : adresse des tuiles OpenFreeMap, gardée pour le hors ligne
