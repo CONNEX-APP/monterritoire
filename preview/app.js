@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.2.2-essai';
+const APP_VERSION = '0.2.3-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -160,6 +160,7 @@ let role = null;          // 'proprio' | 'editeur' | 'lecteur'
 let mesTerres = [];
 let abonnement = null;
 let fond = (() => { try { return JSON.parse(localStorage.getItem('mt.fond')) || 'sat'; } catch (e) { return 'sat'; } })();
+if (!['sat', 'otm', 'nuit', 'dark', 'positron', 'liberty'].includes(fond)) fond = 'sat';
 let owner = false, satOn = true, lotsOn = true, essOn = true, follow = false;
 let suivi = null;         // { ri, dir } : ligne suivie
 let outil = null;         // dessin en cours
@@ -390,7 +391,6 @@ function buildStyle() {
   };
   const layers = [{ id: 'fond', type: 'background', paint: { 'background-color': '#15180F' } }];
   // Fonds de carte : SAT (imagerie), TOPO (carte topo 1/20 000 du Québec, tactique ou couleur), NUIT (vecteur sombre + relief)
-  sources.topo = { type: 'raster', tiles: [TOPO_TILES], tileSize: 256, maxzoom: 17, attribution: 'Carte topo © Gouvernement du Québec (CC-BY 4.0)' };
   sources.dem = { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Relief : AWS Terrain Tiles' };
   if (tpl) {
     sources.omt = { type: 'vector', tiles: [tpl], minzoom: 0, maxzoom: 14,
@@ -413,11 +413,9 @@ function buildStyle() {
   }
   const fv = (f) => ({ visibility: fond === f ? 'visible' : 'none' });
   layers.push({ id: 'relief', type: 'hillshade', source: 'dem', layout: fv('nuit'), paint: { 'hillshade-shadow-color': '#000', 'hillshade-highlight-color': '#6B6A55', 'hillshade-accent-color': '#000', 'hillshade-exaggeration': 0.6 } });
-  layers.push({ id: 'topo-tac', type: 'raster', source: 'topo', layout: fv('topo'), paint: { 'raster-brightness-max': 0.62, 'raster-saturation': -0.55, 'raster-contrast': 0.15 } });
-  layers.push({ id: 'topo-coul', type: 'raster', source: 'topo', layout: fv('topoc'), paint: { 'raster-brightness-max': 0.95 } });
   layers.push({ id: 'satellite', type: 'raster', source: 'sat', layout: fv('sat'), paint: { 'raster-brightness-max': 0.85, 'raster-saturation': -0.15, 'raster-contrast': 0.05 } });
   if (tpl) layers.push({ id: 'noms-routes', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 13,
-    layout: { visibility: fond.startsWith('topo') ? 'none' : 'visible', 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 11 },
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 11 },
     paint: { 'text-color': '#ECE6D6', 'text-halo-color': '#14170F', 'text-halo-width': 1.4 } });
   const vis = (on) => ({ visibility: on ? 'visible' : 'none' });
   layers.push(
@@ -446,9 +444,9 @@ function buildStyle() {
     { id: 'dessin-ligne', type: 'line', source: 'dessin', paint: { 'line-color': '#FF7A2E', 'line-width': 3, 'line-dasharray': [2, 1] } },
     { id: 'dessin-pts', type: 'circle', source: 'dessin', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 6, 'circle-color': '#FF7A2E', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
   );
-  if (tpl) layers.push({ id: 'lieux', type: 'symbol', source: 'omt', 'source-layer': 'place', layout: { visibility: fond.startsWith('topo') ? 'none' : 'visible', 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 12 },
+  if (tpl) layers.push({ id: 'lieux', type: 'symbol', source: 'omt', 'source-layer': 'place', layout: { 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 12 },
     paint: { 'text-color': '#ECE6D6', 'text-halo-color': '#14170F', 'text-halo-width': 1.4 } },
-    { id: 'noms-eau', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 11, layout: { visibility: fond.startsWith('topo') ? 'none' : 'visible', 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 11 },
+    { id: 'noms-eau', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 11, layout: { 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 11 },
     paint: { 'text-color': '#8FC7E0', 'text-halo-color': '#14170F', 'text-halo-width': 1.2 } });
   // Styles OpenFreeMap (Sombre, Clair, Liberty) : on prend leur fond et on met nos couches par-dessus
   const ofm = STYLES_OFM[fond] && stylesOfm[fond];
@@ -933,7 +931,6 @@ async function telecharger() {
     const vect = tuiles(b3, 8, 10).concat(tuiles(b2, 11, 12), tuiles(b1, 13, 14)).map((t) => tileUrl(tpl, t));
     ['0-255', '256-511', '8192-8447'].forEach((r) => vect.push(GLYPHS.replace('{fontstack}', encodeURIComponent(FONT)).replace('{range}', r)));
     const sat = tuiles(zoneBbox(1500), 12, 14).concat(tuiles(b1, 15, 18)).map((t) => tileUrl(SAT_TILES, t))
-      .concat(tuiles(zoneBbox(1500), 12, 14).concat(tuiles(b1, 15, 16)).map((t) => tileUrl(TOPO_TILES, t)))
       .concat(tuiles(zoneBbox(1500), 10, 14).map((t) => tileUrl(DEM_TILES, t)));
     const n = vect.length + sat.length; let off = 0;
     const prog = (d) => { bar.style.width = Math.round((off + d) / n * 100) + '%'; txt.textContent = (off + d) + ' / ' + n + ' tuiles'; };
@@ -1309,8 +1306,6 @@ function formLigne(l) {
 /* ---------- Statut, mises à jour ---------- */
 const FONDS = {
   sat: { nom: 'SAT', titre: 'Satellite', d: 'Imagerie aérienne du Québec. Idéal pour voir les coupes, champs et chemins.' },
-  topo: { nom: 'TOPO', titre: 'Topo tactique', d: 'Carte topographique 1/20 000 du Québec, assombrie : courbes de niveau, chemins forestiers, cours d\'eau.' },
-  topoc: { nom: 'TOPO', titre: 'Topo couleur', d: 'La même carte topographique, en couleurs d\'origine (plus lisible au soleil).' },
   otm: { nom: 'TOPO', titre: 'Topo OpenTopoMap', d: 'Carte topo faite avec OpenStreetMap : courbes de niveau, relief ombré, sentiers et chemins.' },
   nuit: { nom: 'NUIT', titre: 'Nuit / relief', d: 'Carte sombre avec relief ombré : reposant pour les yeux, idéal la nuit et au lever du jour.' },
   dark: { nom: 'SOMBRE', titre: 'Sombre (OpenFreeMap Dark)', d: 'Carte noire très épurée : seulement les routes et les noms, tes lots ressortent au maximum.' },
@@ -1324,13 +1319,12 @@ async function changerFond(f) {
   fond = f; try { localStorage.setItem('mt.fond', JSON.stringify(f)); } catch (e) {}
   const special = (x) => !!STYLES_OFM[x] || x === 'otm';
   if (special(f) || special(avant)) { reloadStyle(); majBoutonFond(); return; }
-  setLayerVis(['satellite'], f === 'sat'); setLayerVis(['topo-tac'], f === 'topo'); setLayerVis(['topo-coul'], f === 'topoc'); setLayerVis(['relief'], f === 'nuit');
-  setLayerVis(['noms-routes', 'lieux', 'noms-eau'], !f.startsWith('topo'));
+  setLayerVis(['satellite'], f === 'sat'); setLayerVis(['relief'], f === 'nuit');
   majBoutonFond();
 }
 function menuFond() {
   sheet('<h2>FOND DE CARTE</h2>' + Object.entries(FONDS).map(([k, v]) => '<div class="item fond-it' + (k === fond ? ' sel' : '') + '" data-f="' + k + '"><span class="ic">' + (k === fond ? ICO.repere : ICO.lots) + '</span><div class="t"><b>' + v.titre + '</b><span>' + v.d + '</span></div></div>').join('') +
-    '<p class="small muted">Satellite et topo © Gouvernement du Québec. Relief : AWS Terrain Tiles. Fond : OpenFreeMap / OpenStreetMap.</p>');
+    '<p class="small muted">Satellite © Gouvernement du Québec. Topo © OpenTopoMap. Relief : AWS Terrain Tiles. Fonds : OpenFreeMap / OpenStreetMap.</p>');
   $('sheet').querySelectorAll('.fond-it').forEach((it) => { it.onclick = () => { changerFond(it.dataset.f); fermerSheet(); }; });
 }
 function majHud() {
