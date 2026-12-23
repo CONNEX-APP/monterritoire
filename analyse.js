@@ -1,0 +1,315 @@
+/* MonTerritoire — module « Analyse de chasse » (orignal), version 1
+   Données : carte écoforestière du MRNF (CC-BY 4.0) par le relais Supabase « ecofor »,
+   relief AWS Terrain Tiles, vent Open-Meteo. Inspiré de l'indice de qualité d'habitat
+   de l'orignal du gouvernement du Québec (nourriture, abri, entremêlement, eau).
+   Résultat = potentiel d'habitat, pas une garantie de présence. */
+
+const ANA = { actif: null, cache: {}, choixDepart: null };
+const AN_MOD = 'Analyse de chasse';
+const ANNEE = new Date().getFullYear();
+const ORIG_OUVERTURE = /^(CT|CPR|CPRS|CRS|CRB|CBA|CBT|CPT|CHT|BR|BRD|ES|ESI|CEF|CDV|CPH|CS|RPS|DLD)$/;
+
+/* ---------- 1. Notes par peuplement ---------- */
+function notePeuplement(p) {
+  const tc = p.type_couv || '', ess = (p.gr_ess || '').toUpperCase(), h = +p.cl_haut || 0, age = (p.cl_age || '').toUpperCase();
+  const dens = ({ A: 1, B: 1, C: 0.85, D: 0.65 })[p.cl_dens] || 0.9;
+  let nour = 0, abri = 0, pourquoi = '';
+  const anO = +p.an_origine || 0, anP = +p.an_perturb || 0;
+  if (p.origine && ORIG_OUVERTURE.test(p.origine) && anO) {
+    const t = ANNEE - anO;
+    nour = t < 3 ? 0.35 : t <= 20 ? 1 : t <= 30 ? 0.65 : 0.35; abri = t <= 20 ? 0.05 : 0.25;
+    pourquoi = (p.origine.startsWith('BR') ? 'Brûlis' : p.origine === 'CHT' ? 'Chablis' : p.origine.startsWith('ES') ? 'Épidémie' : 'Coupe') + ' de ' + t + ' ans';
+  } else if (p.origine === 'FR') { nour = 0.8; abri = 0.1; pourquoi = 'Friche'; }
+  else if (p.origine === 'P' || p.origine === 'PLR') { const t = anO ? ANNEE - anO : 30; nour = t <= 15 ? 0.45 : 0.15; abri = t > 20 ? 0.6 : 0.2; pourquoi = 'Plantation'; }
+  else if (tc === 'F') { nour = age === '10' ? 0.9 : ['30', 'JIN', 'JIR'].includes(age) ? 0.7 : 0.45; abri = 0.15; pourquoi = 'Feuillus' + (age === '10' ? ' jeunes' : ''); }
+  else if (tc === 'M') { nour = age === '10' ? 0.85 : ['30', 'JIN', 'JIR'].includes(age) ? 0.65 : 0.4; abri = h && h <= 4 ? 0.6 : 0.35; pourquoi = 'Peuplement mélangé' + (age === '10' ? ' jeune' : ''); }
+  else if (tc === 'R') { nour = age === '10' ? 0.45 : 0.12; abri = h && h <= 4 ? 1 : 0.55; pourquoi = 'Résineux' + (h && h <= 3 ? ' matures' : ''); }
+  else if (!tc && !p.origine) return { nour: 0.15, abri: 0, eau: (+p.cl_drai || 0) >= 50 ? 0.5 : 0, humain: 0.3, pourquoi: 'Non forestier (champ, friche ou autre)' };
+  else return null;
+  if (/BB|BJ|PE|PT|FI|ER|FX|BP/.test(ess)) nour = Math.min(1, nour + 0.1);
+  if (/SB/.test(ess)) abri = Math.min(1, abri + 0.15); // sapin : abri d'hiver
+  if (anP && ANNEE - anP <= 15 && p.perturb) { nour = Math.min(1, nour + 0.2); pourquoi += ', coupe partielle de ' + (ANNEE - anP) + ' ans'; }
+  const drai = +p.cl_drai || 0; // classes 50-60 : mal drainé (humide)
+  return { nour, abri: abri * dens, eau: drai >= 50 ? 0.5 : 0, humain: 0, pourquoi: pourquoi + (drai >= 50 ? ', sol humide' : '') };
+}
+const NON_FOR = {
+  EAU: { nour: 0, abri: 0, eau: 1, humain: 0, pourquoi: 'Eau' },
+  DH: { nour: 0.35, abri: 0, eau: 0.8, humain: 0, pourquoi: 'Milieu humide' },
+  INO: { nour: 0.3, abri: 0, eau: 0.8, humain: 0, pourquoi: 'Terrain inondé' },
+  AL: { nour: 0.55, abri: 0.1, eau: 0.6, humain: 0, pourquoi: 'Aulnaie' },
+  LTE: { nour: 0.7, abri: 0, eau: 0, humain: 0.2, pourquoi: 'Ligne électrique' },
+  A: { nour: 0.2, abri: 0, eau: 0, humain: 0.7, pourquoi: 'Terre agricole' },
+  DS: { nour: 0.2, abri: 0, eau: 0, humain: 0, pourquoi: 'Dénudé sec' },
+  ANT: { nour: 0, abri: 0, eau: 0, humain: 1, pourquoi: 'Zone habitée' },
+  U: { nour: 0, abri: 0, eau: 0, humain: 1, pourquoi: 'Zone habitée' },
+};
+function noteNonFor(p) { return NON_FOR[(p.co_ter || '').toUpperCase()] || { nour: 0.1, abri: 0, eau: 0, humain: 0.4, pourquoi: p.co_ter_desc || 'Non forestier' }; }
+
+/* ---------- 2. Outils de grille ---------- */
+function pip(x, y, ring) { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+function polys(g) { return g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []; }
+function dansPoly(x, y, rings) { if (!pip(x, y, rings[0])) return false; for (let k = 1; k < rings.length; k++) if (pip(x, y, rings[k])) return false; return true; }
+function flou(src, nx, ny, r) { // moyenne dans un carré de rayon r cellules (deux passes)
+  const tmp = new Float32Array(nx * ny), out = new Float32Array(nx * ny);
+  for (let y = 0; y < ny; y++) { let s = 0, n = 0; for (let x = -r; x < nx; x++) { if (x + r < nx) { s += src[y * nx + x + r]; n++; } if (x - r - 1 >= 0) { s -= src[y * nx + x - r - 1]; n--; } if (x >= 0) tmp[y * nx + x] = s / n; } }
+  for (let x = 0; x < nx; x++) { let s = 0, n = 0; for (let y = -r; y < ny; y++) { if (y + r < ny) { s += tmp[(y + r) * nx + x]; n++; } if (y - r - 1 >= 0) { s -= tmp[(y - r - 1) * nx + x]; n--; } if (y >= 0) out[y * nx + x] = s / n; } }
+  return out;
+}
+function maxi(src, nx, ny, r) { // dilatation (max dans un carré)
+  const tmp = new Float32Array(nx * ny), out = new Float32Array(nx * ny);
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { let m = 0; for (let k = Math.max(0, x - r); k <= Math.min(nx - 1, x + r); k++) m = Math.max(m, src[y * nx + k]); tmp[y * nx + x] = m; }
+  for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) { let m = 0; for (let k = Math.max(0, y - r); k <= Math.min(ny - 1, y + r); k++) m = Math.max(m, tmp[k * nx + x]); out[y * nx + x] = m; }
+  return out;
+}
+
+/* ---------- 3. Relief (AWS Terrain Tiles, terrarium) ---------- */
+async function reliefGrille(G) {
+  const z = 14, n = 2 ** z, lon2x = (lo) => (lo + 180) / 360 * n, lat2y = (la) => (1 - Math.log(Math.tan(la * Math.PI / 180) + 1 / Math.cos(la * Math.PI / 180)) / Math.PI) / 2 * n;
+  const x0 = Math.floor(lon2x(G.w)), x1 = Math.floor(lon2x(G.e)), y0 = Math.floor(lat2y(G.n)), y1 = Math.floor(lat2y(G.s));
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 30) return null;
+  const tuiles = {};
+  await Promise.all([...Array((x1 - x0 + 1) * (y1 - y0 + 1)).keys()].map(async (k) => {
+    const tx = x0 + k % (x1 - x0 + 1), ty = y0 + Math.floor(k / (x1 - x0 + 1));
+    try {
+      const b = await (await fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + z + '/' + tx + '/' + ty + '.png')).blob();
+      const im = await createImageBitmap(b), c = document.createElement('canvas'); c.width = c.height = 256;
+      const cx = c.getContext('2d'); cx.drawImage(im, 0, 0); tuiles[tx + '/' + ty] = cx.getImageData(0, 0, 256, 256).data;
+    } catch (e) {}
+  }));
+  const el = new Float32Array(G.nx * G.ny).fill(NaN);
+  for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) {
+    const [lo, la] = G.ll(i, j), fx = lon2x(lo), fy = lat2y(la), tx = Math.floor(fx), ty = Math.floor(fy), d = tuiles[tx + '/' + ty];
+    if (!d) continue; const px = Math.min(255, Math.floor((fx - tx) * 256)), py = Math.min(255, Math.floor((fy - ty) * 256)), o = (py * 256 + px) * 4;
+    el[j * G.nx + i] = d[o] * 256 + d[o + 1] + d[o + 2] / 256 - 32768;
+  }
+  return el;
+}
+
+/* ---------- 4. Vent (Open-Meteo) ---------- */
+async function ventPrevu(ll) {
+  try {
+    const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + ll[1].toFixed(3) + '&longitude=' + ll[0].toFixed(3) + '&hourly=wind_direction_10m,wind_speed_10m&timezone=America%2FToronto&forecast_days=2');
+    const j = await r.json(), t = j.hourly.time, now = new Date();
+    // prochain lever de jour de chasse : 6 h demain (ou aujourd'hui s'il est avant 5 h)
+    const cible = new Date(now); if (now.getHours() >= 5) cible.setDate(cible.getDate() + 1); cible.setHours(6, 0, 0, 0);
+    const iso = cible.getFullYear() + '-' + String(cible.getMonth() + 1).padStart(2, '0') + '-' + String(cible.getDate()).padStart(2, '0') + 'T06:00';
+    let k = t.indexOf(iso); if (k < 0) k = 0;
+    return { de: j.hourly.wind_direction_10m[k], kmh: Math.round(j.hourly.wind_speed_10m[k]), quand: cible.toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }) + ', 6 h' };
+  } catch (e) { return null; }
+}
+const DIR8 = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'];
+const dir8 = (b) => DIR8[Math.round(((b % 360) + 360) % 360 / 45) % 8];
+
+/* ---------- 5. Analyse ---------- */
+async function analyserTerritoire(z) {
+  if (!navigator.onLine) { const old = store.get('analyse.' + z.id); if (old) { afficherAnalyse(old); toast('Hors ligne : dernière analyse affichée.'); } else toast('L\'analyse a besoin du réseau la première fois.'); return; }
+  if (!store.get('modAnalyseOk')) { return ecranModule(() => { store.set('modAnalyseOk', true); analyserTerritoire(z); }); }
+  fermerFiche(); fermerSheet();
+  const zc = ferme(z.coords), lons = zc.map((p) => p[0]), lats = zc.map((p) => p[1]);
+  const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2, mLat = 111320, mLon = 111320 * Math.cos(lat0 * Math.PI / 180);
+  const air = areaM2(zc) / 10000, cell = air > 1500 ? 40 : air > 400 ? 30 : 20, buf = 250;
+  const G = { w: Math.min(...lons) - buf / mLon, e: Math.max(...lons) + buf / mLon, s: Math.min(...lats) - buf / mLat, n: Math.max(...lats) + buf / mLat, cell };
+  // inclure le point de départ (stationnement) s'il est proche
+  const dep = departAnalyse(z); if (dep && dist(dep.ll, centre(zc)) < 6000) { G.w = Math.min(G.w, dep.ll[0] - 60 / mLon); G.e = Math.max(G.e, dep.ll[0] + 60 / mLon); G.s = Math.min(G.s, dep.ll[1] - 60 / mLat); G.n = Math.max(G.n, dep.ll[1] + 60 / mLat); }
+  G.nx = Math.ceil((G.e - G.w) * mLon / cell); G.ny = Math.ceil((G.n - G.s) * mLat / cell);
+  if (G.nx * G.ny > 160000) { toast('Territoire trop grand pour l\'analyse (max. environ 9 km de côté).'); return; }
+  G.ll = (i, j) => [G.w + (i + 0.5) * cell / mLon, G.n - (j + 0.5) * cell / mLat];
+  G.ij = (ll) => [Math.floor((ll[0] - G.w) * mLon / cell), Math.floor((G.n - ll[1]) * mLat / cell)];
+  attente('Analyse du territoire…', 'Carte écoforestière, relief et vent');
+  try {
+    const cle = [G.w, G.s, G.e, G.n].map((v) => v.toFixed(4)).join(','), c0 = ANA.cache[z.id];
+    const [rep, relief, vent] = await Promise.all([
+      c0 && c0.cle === cle ? { data: c0.data } : sb.functions.invoke('ecofor', { body: { bbox: [G.w, G.s, G.e, G.n] } }),
+      c0 && c0.cle === cle ? c0.relief : reliefGrille(G), ventPrevu(centre(zc))]);
+    if (rep.error || !rep.data || rep.data.error) throw new Error((rep.data && rep.data.error) || (rep.error && rep.error.message) || 'Service indisponible');
+    ANA.cache[z.id] = { cle, data: rep.data, relief };
+    const res = calculer(z, G, rep.data, relief, vent, dep);
+    store.set('analyse.' + z.id, res);
+    fermerAttente(); afficherAnalyse(res);
+  } catch (e) { fermerAttente(); toast('Analyse impossible : ' + e.message, 5000); }
+}
+function departAnalyse(z) {
+  const choisi = store.get('depart.analyse.' + z.id); if (choisi) return { ll: choisi, nom: 'Mon départ' };
+  const st = terre.points.filter((p) => p.type === 'stationnement');
+  const c = centre(ferme(z.coords));
+  if (st.length) { const p = st.sort((a, b) => dist(a.coord, c) - dist(b.coord, c))[0]; return { ll: p.coord, nom: p.nom || 'Stationnement' }; }
+  if (pos && dist(pos, c) < 6000) return { ll: pos.slice(), nom: 'Ta position' };
+  return null;
+}
+function calculer(z, G, D, relief, vent, dep) {
+  const N = G.nx * G.ny, nour = new Float32Array(N).fill(0.3), abri = new Float32Array(N).fill(0.3), eau = new Float32Array(N), hum = new Float32Array(N), info = new Int32Array(N).fill(-1);
+  const sources = []; let connu = 0;
+  const appliquer = (feats, fn, prio) => feats.forEach((f) => {
+    const n = fn(f.properties || {}); if (!n) return; const k = sources.push(n) - 1;
+    polys(f.geometry).forEach((rings) => {
+      const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]);
+      const [i0, j1] = G.ij([Math.min(...xs), Math.min(...ys)]), [i1, j0] = G.ij([Math.max(...xs), Math.max(...ys)]);
+      for (let j = Math.max(0, j0); j <= Math.min(G.ny - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(G.nx - 1, i1); i++) {
+        const c = j * G.nx + i; if (prio < 2 && info[c] >= 0 && sources[info[c]].prio > prio) continue;
+        const [x, y] = G.ll(i, j); if (!dansPoly(x, y, rings)) continue;
+        nour[c] = n.nour; abri[c] = n.abri; eau[c] = Math.max(eau[c], n.eau); hum[c] = n.humain; info[c] = k; n.prio = prio;
+      }
+    });
+  });
+  appliquer(D.peuplements.features, notePeuplement, 0);
+  appliquer(D.interventions.features, (p) => { const n = notePeuplement(Object.assign({ type_couv: 'M' }, p)); return n && p.origine && ORIG_OUVERTURE.test(p.origine) ? n : null; }, 1);
+  appliquer(D.nonforestier.features, noteNonFor, 2);
+  for (let c = 0; c < N; c++) if (info[c] >= 0) connu++;
+  // ruisseaux et lacs tracés par l'utilisateur
+  terre.lignes.filter((l) => l.type === 'ruisseau').forEach((l) => l.coords.forEach((p, k) => { if (!k) return; const a = l.coords[k - 1], n = Math.ceil(dist(a, p) / (G.cell / 2)); for (let t = 0; t <= n; t++) { const [i, j] = G.ij([a[0] + (p[0] - a[0]) * t / n, a[1] + (p[1] - a[1]) * t / n]); if (i >= 0 && j >= 0 && i < G.nx && j < G.ny) eau[j * G.nx + i] = Math.max(eau[j * G.nx + i], 0.8); } }));
+  const r = (m) => Math.max(1, Math.round(m / G.cell));
+  const F = flou(nour, G.nx, G.ny, r(100)), C = flou(abri, G.nx, G.ny, r(200)), W = maxi(eau, G.nx, G.ny, r(300)), H = maxi(hum, G.nx, G.ny, r(150));
+  // pente (relief)
+  const pente = new Float32Array(N);
+  if (relief) for (let j = 1; j < G.ny - 1; j++) for (let i = 1; i < G.nx - 1; i++) { const c = j * G.nx + i, dx = (relief[c + 1] - relief[c - 1]) / (2 * G.cell), dy = (relief[c + G.nx] - relief[c - G.nx]) / (2 * G.cell); if (!isNaN(dx) && !isNaN(dy)) pente[c] = Math.hypot(dx, dy) * 100; }
+  const S = new Float32Array(N), dedans = new Uint8Array(N), zc = ferme(z.coords);
+  for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) {
+    const c = j * G.nx + i, [x, y] = G.ll(i, j); dedans[c] = dansPoly(x, y, [zc]) ? 1 : 0;
+    if (eau[c] >= 1) { S[c] = 0; continue; }
+    const E = Math.min(1, 4 * F[c] * C[c]), pen = pente[c] > 30 ? 0.6 : pente[c] > 20 ? 0.85 : 1;
+    S[c] = (0.35 * F[c] + 0.30 * E + 0.15 * C[c] + 0.15 * W[c] + 0.05) * pen * (1 - 0.35 * H[c]);
+  }
+  const Sl = flou(S, G.nx, G.ny, r(60));
+  // meilleurs endroits : maxima locaux dans le territoire, espacés de 250 m
+  const cand = []; for (let c = 0; c < N; c++) if (dedans[c] && Sl[c] >= 0.45) cand.push(c);
+  cand.sort((a, b) => Sl[b] - Sl[a]);
+  const spots = [], esp = 250 / G.cell;
+  for (const c of cand) { const i = c % G.nx, j = (c / G.nx) | 0; if (spots.some((s) => Math.hypot(s.i - i, s.j - j) < esp)) continue; spots.push({ i, j, c }); if (spots.length >= 5) break; }
+  const deBois = (c) => (info[c] >= 0 ? sources[info[c]].pourquoi : 'Données absentes');
+  const dEau = (i, j) => { for (let rr = 0; rr <= r(400); rr++) for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== rr) continue; const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.ny && eau[jj * G.nx + ii] >= 0.6) return rr * G.cell; } return null; };
+  const dAbri = (i, j) => { for (let rr = 0; rr <= r(300); rr++) for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== rr) continue; const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.ny && abri[jj * G.nx + ii] >= 0.6) return rr * G.cell; } return null; };
+  const dNour = (i, j) => { for (let rr = 0; rr <= r(300); rr++) for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== rr) continue; const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < G.nx && jj < G.ny && nour[jj * G.nx + ii] >= 0.8) return { d: rr * G.cell, q: deBois(jj * G.nx + ii) }; } return null; };
+  // postes et trajets
+  const chemins = cheminsGrille(G, D);
+  const res = { id: z.id, nom: z.nom || 'Territoire', date: new Date().toISOString(), cell: G.cell, bbox: [G.w, G.s, G.e, G.n], nx: G.nx, ny: G.ny,
+    vent, depart: dep, couvert: connu / N, image: imageChaleur(Sl, dedans, G), spots: [] };
+  spots.forEach((s, k) => {
+    const ll = G.ll(s.i, s.j), q = deBois(s.c), de = dEau(s.i, s.j), da = dAbri(s.i, s.j), dn = dNour(s.i, s.j);
+    const raisons = [q];
+    if (dn && dn.d > 0 && dn.q !== q) raisons.push(dn.q.toLowerCase() + ' à ' + dn.d + ' m');
+    if (da != null) raisons.push(da === 0 ? 'abri résineux sur place' : 'abri résineux à ' + da + ' m');
+    if (de != null) raisons.push(de === 0 ? 'eau / milieu humide sur place' : 'eau / milieu humide à ' + de + ' m');
+    if (relief && !isNaN(relief[s.c])) raisons.push('altitude ' + Math.round(relief[s.c]) + ' m');
+    let poste = null, trajet = null;
+    if (vent) {
+      const b = (vent.de + 180) % 360, rad = b * Math.PI / 180, dm = 70;
+      poste = [ll[0] + dm * Math.sin(rad) / (111320 * Math.cos(ll[1] * Math.PI / 180)), ll[1] + dm * Math.cos(rad) / 111320];
+      if (dep) trajet = trajetGrille(G, dep.ll, poste, Sl, eau, chemins, spots.map((x) => G.ll(x.i, x.j)), vent.de);
+    }
+    res.spots.push({ n: k + 1, ll, note: Math.round(Sl[s.c] * 100), raisons, poste, trajet });
+  });
+  return res;
+}
+function cheminsGrille(G, D) { // cellules sur un chemin (tracés de l'utilisateur + chemins forestiers du MRNF)
+  const m = new Uint8Array(G.nx * G.ny);
+  const trace = (pts) => pts.forEach((p, k) => { if (!k) return; const a = pts[k - 1], n = Math.ceil(dist(a, p) / (G.cell / 2)) || 1; for (let t = 0; t <= n; t++) { const [i, j] = G.ij([a[0] + (p[0] - a[0]) * t / n, a[1] + (p[1] - a[1]) * t / n]); if (i >= 0 && j >= 0 && i < G.nx && j < G.ny) m[j * G.nx + i] = 1; } });
+  cheminsDispo().forEach((l) => trace(l.coords));
+  (D.chemins.features || []).forEach((f) => (f.geometry.coordinates || []).forEach(trace));
+  return m;
+}
+function trajetGrille(G, A, B, S, eau, chemins, spots, ventDe) { // A* sur la grille : chemins faciles, évite les zones chaudes et le côté au vent des zones
+  const [ai, aj] = G.ij(A), [bi, bj] = G.ij(B); if (ai < 0 || aj < 0 || ai >= G.nx || aj >= G.ny || bi < 0 || bj < 0 || bi >= G.nx || bj >= G.ny) return null;
+  const N = G.nx * G.ny, cout = new Float32Array(N);
+  for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) {
+    const c = j * G.nx + i, ll = G.ll(i, j); let k = chemins[c] ? 0.35 : 1;
+    if (eau[c] >= 1) k += 12; else if (eau[c] >= 0.6) k += 2;
+    if (S[c] >= 0.5) k += 6 * S[c];
+    for (const s of spots) { const d = dist(s, ll); if (d < 350) { const b = bearing(s, ll), diff = Math.abs(((b - ventDe + 540) % 360) - 180); if (diff < 70) k += 5 * (1 - d / 350); } }
+    cout[c] = k;
+  }
+  const g = new Float32Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), ferme_ = new Uint8Array(N), tas = [];
+  const h = (c) => Math.hypot(c % G.nx - bi, ((c / G.nx) | 0) - bj) * 0.35;
+  const push = (c, f) => { tas.push([f, c]); let k = tas.length - 1; while (k) { const p = (k - 1) >> 1; if (tas[p][0] <= tas[k][0]) break; [tas[p], tas[k]] = [tas[k], tas[p]]; k = p; } };
+  const pop = () => { const top = tas[0], last = tas.pop(); if (tas.length) { tas[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < tas.length && tas[l][0] < tas[m][0]) m = l; if (r < tas.length && tas[r][0] < tas[m][0]) m = r; if (m === k) break; [tas[m], tas[k]] = [tas[k], tas[m]]; k = m; } } return top; };
+  const s0 = aj * G.nx + ai, cible = bj * G.nx + bi; g[s0] = 0; push(s0, h(s0));
+  while (tas.length) {
+    const [, c] = pop(); if (c === cible) break; if (ferme_[c]) continue; ferme_[c] = 1;
+    const i = c % G.nx, j = (c / G.nx) | 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue; const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= G.nx || jj >= G.ny) continue;
+      const v = jj * G.nx + ii, ng = g[c] + (di && dj ? 1.414 : 1) * (cout[c] + cout[v]) / 2;
+      if (ng < g[v]) { g[v] = ng; prev[v] = c; push(v, ng + h(v)); }
+    }
+  }
+  if (prev[cible] < 0 && cible !== s0) return null;
+  const pts = []; for (let c = cible; c >= 0; c = prev[c]) pts.unshift(G.ll(c % G.nx, (c / G.nx) | 0));
+  // simplifier : garder un point aux ~3 cellules et aux changements de direction
+  const out = [A]; for (let k = 2; k < pts.length - 1; k += 3) out.push(pts[k]); out.push(B);
+  return out;
+}
+function imageChaleur(S, dedans, G) {
+  const c = document.createElement('canvas'); c.width = G.nx; c.height = G.ny; const x = c.getContext('2d'), im = x.createImageData(G.nx, G.ny);
+  const rampe = [[0.35, [80, 120, 200, 0]], [0.45, [255, 225, 77, 110]], [0.55, [255, 160, 40, 150]], [0.65, [240, 80, 30, 175]], [0.8, [200, 20, 20, 200]]];
+  for (let k = 0; k < S.length; k++) {
+    if (!dedans[k]) continue; const v = S[k]; let col = null;
+    for (let t = rampe.length - 1; t >= 0; t--) if (v >= rampe[t][0]) { const a = rampe[t], b = rampe[Math.min(t + 1, rampe.length - 1)], f = b === a ? 0 : Math.min(1, (v - a[0]) / (b[0] - a[0])); col = a[1].map((u, q) => u + (b[1][q] - u) * f); break; }
+    if (!col) continue; im.data.set(col.map(Math.round), k * 4);
+  }
+  x.putImageData(im, 0, 0); return c.toDataURL('image/png');
+}
+
+/* ---------- 6. Affichage ---------- */
+function afficherAnalyse(res) {
+  ANA.actif = res; ajouterCouchesAnalyse();
+  const [w, s, e, n] = res.bbox; map.fitBounds([[w, s], [e, n]], { padding: 40, maxZoom: 16 });
+  const v = res.vent;
+  fiche('<h3><span class="h-ic">' + ICO.terr + '</span>ANALYSE ORIGNAL · ' + esc(res.nom) + '</h3>' +
+    '<div class="legende-chaleur"><span>faible</span><i></i><span>zone chaude</span></div>' +
+    (v ? '<p class="small"><b>Vent prévu</b> ' + esc(v.quand) + ' : du ' + dir8(v.de) + ' (' + Math.round(v.de) + '°), ' + v.kmh + ' km/h. Les postes sont placés sous le vent des zones.</p>' : '<p class="small muted">Vent indisponible : postes et trajets non calculés.</p>') +
+    (res.depart ? '<p class="small">Trajets depuis « ' + esc(res.depart.nom) + ' ».</p>' : '<p class="small" style="color:#E8893A">Place ton point de départ (où tu stationnes) pour obtenir les trajets.</p>') +
+    '<div class="ana-liste">' + (res.spots.length ? res.spots.map((s) => '<div class="item" data-n="' + s.n + '"><span class="ana-no">' + s.n + '</span><div class="t"><b>Zone chaude ' + s.n + ' · ' + s.note + '/100</b><span>' + esc(s.raisons.slice(0, 2).join(' · ')) + '</span></div></div>').join('') : '<p class="muted small">Aucune zone forte dans ce territoire.</p>') + '</div>' +
+    (res.couvert < 0.6 ? '<p class="small" style="color:#E8893A">Données forestières incomplètes pour ' + Math.round((1 - res.couvert) * 100) + ' % du secteur : résultat moins fiable.</p>' : '') +
+    '<p class="small muted">Potentiel d\'habitat calculé avec la carte écoforestière du MRNF (CC-BY 4.0), le relief et la météo. Ce n\'est pas une garantie de présence. Analyse du ' + new Date(res.date).toLocaleDateString('fr-CA') + '.</p>',
+    [[res.depart ? 'CHANGER MON DÉPART' : 'PLACER MON DÉPART', () => { ANA.choixDepart = res.id; fermerFiche(); toast('Touche la carte à l\'endroit où tu stationnes (camion, VTT).', 5000); }], ['EFFACER', () => { effacerAnalyse(); fermerFiche(); }, 'ghost']]);
+  $('fiche').querySelectorAll('.ana-liste .item').forEach((it) => { it.onclick = () => ficheSpot(res, res.spots[+it.dataset.n - 1]); });
+}
+function ficheSpot(res, s) {
+  map.easeTo({ center: s.ll, zoom: Math.max(map.getZoom(), 15.5) });
+  const act = [];
+  if (s.poste) act.push([s.trajet ? 'ALLER AU POSTE (TRAJET)' : 'ALLER AU POSTE', () => { allerVersPoint(s.poste, 'Poste zone ' + s.n, 'Poste suggéré'); if (s.trajet && ptCible) { ptCible.routeFixe = s.trajet; majLigne(); } }]);
+  if (s.poste && peutModifier()) act.push(['AJOUTER UN MIRADOR ICI', () => { fermerFiche(); formPoint({ id: null, type: 'mirador', coord: s.poste, vis: 'tous', nom: 'Poste zone ' + s.n, note: 'Suggéré par l\'analyse (vent du ' + (res.vent ? dir8(res.vent.de) : '?') + ')' }); }]);
+  act.push(['RETOUR', () => afficherAnalyse(res), 'ghost']);
+  fiche('<h3><span class="ana-no">' + s.n + '</span> ZONE CHAUDE · ' + s.note + '/100</h3><ul class="ana-r">' + s.raisons.map((r) => '<li>' + esc(r) + '</li>').join('') + '</ul>' +
+    (s.poste && res.vent ? '<p class="small"><b>Poste suggéré</b> à 70 m au ' + dir8((res.vent.de + 180) % 360) + ', sous le vent du ' + dir8(res.vent.de) + '.' + (s.trajet ? ' Trajet de ' + fmtM(lenM(s.trajet)) + ' depuis « ' + esc(res.depart.nom) + ' », qui contourne les zones chaudes et arrive vent de face.' : '') + '</p>' : ''), act);
+}
+function ajouterCouchesAnalyse() {
+  const res = ANA.actif; if (!map || !res || !map.isStyleLoaded()) return;
+  const [w, s, e, n] = res.bbox, coord = [[w, n], [e, n], [e, s], [w, s]];
+  const pts = fc(res.spots.flatMap((x) => [{ type: 'Feature', properties: { k: 'spot', t: String(x.n) }, geometry: { type: 'Point', coordinates: x.ll } }].concat(x.poste ? [{ type: 'Feature', properties: { k: 'poste', t: 'P' + x.n }, geometry: { type: 'Point', coordinates: x.poste } }] : [])));
+  const tr = fc(res.spots.filter((x) => x.trajet).map((x) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: x.trajet } })));
+  if (map.getSource('ana-img')) { map.getSource('ana-img').updateImage({ url: res.image, coordinates: coord }); map.getSource('ana-pts').setData(pts); map.getSource('ana-tr').setData(tr); return; }
+  const avant = map.getLayer('lots-halo') ? 'lots-halo' : undefined;
+  map.addSource('ana-img', { type: 'image', url: res.image, coordinates: coord });
+  map.addLayer({ id: 'ana-img', type: 'raster', source: 'ana-img', paint: { 'raster-opacity': 0.75, 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, avant);
+  map.addSource('ana-tr', { type: 'geojson', data: tr });
+  map.addLayer({ id: 'ana-tr', type: 'line', source: 'ana-tr', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#B6F23A', 'line-width': 3, 'line-dasharray': [2, 1.5] } });
+  map.addSource('ana-pts', { type: 'geojson', data: pts });
+  map.addLayer({ id: 'ana-pts', type: 'circle', source: 'ana-pts', paint: { 'circle-radius': ['case', ['==', ['get', 'k'], 'spot'], 13, 9], 'circle-color': ['case', ['==', ['get', 'k'], 'spot'], '#C81414', '#0E100C'], 'circle-stroke-color': ['case', ['==', ['get', 'k'], 'spot'], '#FFE14D', '#B6F23A'], 'circle-stroke-width': 2.5 } });
+  map.addLayer({ id: 'ana-pts-t', type: 'symbol', source: 'ana-pts', layout: { 'text-field': ['get', 't'], 'text-font': [FONT], 'text-size': ['case', ['==', ['get', 'k'], 'spot'], 14, 10], 'text-allow-overlap': true }, paint: { 'text-color': ['case', ['==', ['get', 'k'], 'spot'], '#FFFFFF', '#B6F23A'] } });
+  if (!ajouterCouchesAnalyse.lie) {
+    ajouterCouchesAnalyse.lie = true;
+    map.on('styledata', () => { if (ANA.actif && map.isStyleLoaded() && !map.getSource('ana-img')) ajouterCouchesAnalyse(); });
+    map.on('click', 'ana-pts', (e) => { const f = e.features[0]; if (!ANA.actif || !$('ligne').hidden) return; const n = parseInt(String(f.properties.t).replace('P', ''), 10); const s = ANA.actif.spots[n - 1]; if (s) { e.originalEvent && e.originalEvent.stopPropagation(); setTimeout(() => ficheSpot(ANA.actif, s), 0); } });
+  }
+}
+function effacerAnalyse() {
+  ANA.actif = null;
+  ['ana-pts-t', 'ana-pts', 'ana-tr', 'ana-img'].forEach((l) => { if (map.getLayer(l)) map.removeLayer(l); });
+  ['ana-pts', 'ana-tr', 'ana-img'].forEach((s) => { if (map.getSource(s)) map.removeSource(s); });
+}
+function ecranModule(ok) {
+  sheet('<h2>MODULE ANALYSE DE CHASSE</h2>' +
+    '<p>Analyse ton territoire pour l\'<b>orignal</b> : carte des <b>zones chaudes</b>, les 5 meilleurs endroits, un <b>poste</b> sous le vent pour chacun et un <b>trajet</b> qui arrive vent de face.</p>' +
+    '<ul class="ana-r"><li>Essences, âge des peuplements, coupes et brûlis (carte écoforestière du MRNF)</li><li>Eau et milieux humides, chemins forestiers</li><li>Relief et pente</li><li>Vent prévu au lever du jour</li></ul>' +
+    '<div class="note">Module payant en plus de l\'abonnement. <b>Mode test : gratuit</b>, aucun paiement.</div>' +
+    '<div class="row"><button class="btn" id="m-ok">ACTIVER (TEST)</button><button class="btn ghost" id="m-x">PLUS TARD</button></div>');
+  bind('m-x', fermerSheet); bind('m-ok', () => { fermerSheet(); ok(); });
+}
+function attente(t, s) { let el = $('attente'); if (!el) { el = document.createElement('div'); el.id = 'attente'; document.body.appendChild(el); } el.innerHTML = '<div class="att-box"><div class="att-rond"></div><b>' + esc(t) + '</b><span>' + esc(s || '') + '</span></div>'; el.hidden = false; }
+function fermerAttente() { const el = $('attente'); if (el) el.hidden = true; }
+
+function departChoisi(ll) { // appelé par la carte quand on place son départ
+  const id = ANA.choixDepart; ANA.choixDepart = null;
+  const z = terre.zones.find((x) => x.id === id); if (!z) return;
+  store.set('depart.analyse.' + id, ll); analyserTerritoire(z);
+}

@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.3.2-essai';
+const APP_VERSION = '0.4.0-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -563,6 +563,7 @@ function initMap() {
 function onMapClick(e) {
   const ll = [e.lngLat.lng, e.lngLat.lat];
   if (outil) { ajoutSommet(ll); return; }
+  if (typeof ANA !== 'undefined' && ANA.choixDepart) { departChoisi(ll); return; }
   if ($('ligne') && !$('ligne').hidden) { choisirCibleCarte(e.point, ll); return; }
   if (pickLots) { const f = map.queryRenderedFeatures(e.point, { layers: ['lots-fill', 'lots-ligne'] })[0]; if (f) toggleLot(f.properties.lot); else identifierBail(e.point, ll); return; }
   const lg = map.queryRenderedFeatures([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: Object.keys(LIGNES).map((k) => 'ligne-' + k) })[0];
@@ -818,7 +819,8 @@ function guideRoute() { // point à viser ~25 m devant sur l'itinéraire, et dis
 }
 function majPoint() {
   const ll = ptCible.ll; let d = dist(pos, ll), vise = ll, g = null;
-  if (ptCible.via && d > 30) {
+  if (ptCible.routeFixe && d > 30) { ptCible.route = ptCible.routeFixe; g = guideRoute(); if (g) { vise = g.vise; d = g.reste; } }
+  else if (ptCible.via && d > 30) {
     if (!ptCible.route || !(g = guideRoute())) { ptCible.route = calculRoute(pos, ll); g = ptCible.route ? guideRoute() : null; }
     if (g) { vise = g.vise; d = g.reste; }
   }
@@ -946,7 +948,9 @@ function ficheZone(z, lot) {
 }
 const txtEsp = (l) => (l || []).map((k) => (ESPECES[k] || { nom: k }).nom).join(' · ');
 function ficheTerr(z) {
-  const act = peutModifier() ? [['MODIFIER', () => formTerr(z)]] : [];
+  const act = [['ANALYSER (ORIGNAL)', () => analyserTerritoire(z)]];
+  if (store.get('analyse.' + z.id)) act.push(['DERNIÈRE ANALYSE', () => afficherAnalyse(store.get('analyse.' + z.id)), 'ghost']);
+  if (peutModifier()) act.push(['MODIFIER', () => formTerr(z), 'ghost']);
   fiche('<h3><span class="h-ic">' + ICO.terr + '</span>' + esc(z.nom || 'Territoire de chasse') + '</h3><p class="muted small">Territoire de chasse · ' + fmtHa(areaM2(ferme(z.coords))) + (z.partage ? ' · <b style="color:#A8B67E">PARTAGÉ</b>' : ' · privé') + '</p>' + (z.especes && z.especes.length ? '<p class="small"><b>Espèces :</b> ' + esc(txtEsp(z.especes)) + '</p>' : '') + (z.note ? '<p>' + esc(z.note) + '</p>' : ''), act);
 }
 function ficheTerrPartage(p) {
