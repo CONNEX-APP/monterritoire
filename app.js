@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.9.2-essai';
+const APP_VERSION = '0.9.3-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -75,8 +75,8 @@ const POINTS = {
   pistes: { nom: 'Pistes', i: IMG('pistes'), g: 'signes' },
   coulee: { nom: 'Coulée / passage', i: IMG('coulee'), g: 'signes' },
   ravage: { nom: 'Ravage / couche', i: IMG('ravage'), g: 'signes' },
-  crottes: { nom: 'Crottes / excréments', i: IMG('pistes'), g: 'signes' },
-  broutage: { nom: 'Broutage / ébranchement', i: IMG('frotture'), g: 'signes' },
+  crottes: { nom: 'Crottes / excréments', i: IMG('crottes'), g: 'signes' },
+  broutage: { nom: 'Broutage / ébranchement', i: IMG('broutage'), g: 'signes' },
   sang: { nom: 'Piste de sang', i: IMG('sang'), g: 'signes' },
   abattage: { nom: "Site d'abattage", i: IMG('abattage'), g: 'signes' },
   chevreuil: { nom: 'Chevreuil vu', i: IMG('chevreuil'), g: 'gibier' },

@@ -1,10 +1,10 @@
 /* Service worker — MonTerritoire */
-const VERSION = '0.9.2';
+const VERSION = '0.9.3';
 const APP_CACHE = 'app-' + VERSION;
 const TILE_CACHE = 'tuiles-v1', SAT_CACHE = 'satellite-v1', FONT_CACHE = 'polices-v1', DATA_CACHE = 'donnees-v1';
 const SHELL = ['./', 'index.html', 'style.css', 'i18n.js', 'forfaits.js', 'app.js', 'analyse.js', 'itineraire.js', 'manifest.webmanifest', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/supabase.js',
   'icons/logo.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  ...["abattage", "appat", "arbre", "barriere", "borne", "cache", "camera", "camp", "chevreuil", "coin", "coulee", "danger", "dindon", "eau", "frotture", "grattage", "mirador", "orignal", "ours", "piquet", "pistes", "ponceau", "ravage", "ruban", "saline", "sang", "tente", "tir", "tuyau", "vtt"].map((n) => 'icons/pts/' + n + '.png?v=1'),
+  ...["abattage", "appat", "arbre", "barriere", "borne", "broutage", "cache", "camera", "camp", "chevreuil", "coin", "coulee", "crottes", "danger", "dindon", "eau", "frotture", "grattage", "mirador", "orignal", "ours", "piquet", "pistes", "ponceau", "ravage", "ruban", "saline", "sang", "tente", "tir", "tuyau", "vtt"].map((n) => 'icons/pts/' + n + '.png?v=1'),
   ...['carte', 'affichage', 'aller', 'chercher', 'zplus', 'zmoins', 'cap', 'marquer', 'secteurs', 'guidage', 'menu'].map((n) => 'icons/ui/' + n + '.png?v=1')];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(APP_CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))); });
