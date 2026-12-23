@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.7.3-essai';
+const APP_VERSION = '0.7.4-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -312,7 +312,7 @@ async function synchro(silencieux = true) {
       const [coll, o] = deLigne(r), loc = terre[coll].find((x) => x.id === r.id);
       if (loc && enAttente(loc)) neuf[coll].push(loc); else { neuf[coll].push(o); envoye[r.id] = o.maj; }
     });
-    Object.keys(neuf).forEach((coll) => terre[coll].forEach((o) => { if (enAttente(o) && !neuf[coll].includes(o)) neuf[coll].push(o); }));
+    Object.keys(neuf).forEach((coll) => terre[coll].forEach((o) => { if (enAttente(o) && !neuf[coll].some((x) => x.id === o.id)) neuf[coll].push(o); })); // même id déjà relu : pas de doublon
     Object.assign(terre, neuf);
     if (!terre.metaMaj || store.get('metaEnvoye') === terre.metaMaj) {
       terre.lots = t.lots || []; terre.voisins = (t.reglages && t.reglages.voisins) || []; terre.baux = (t.reglages && t.reglages.baux) || []; terre.nom = t.nom;
