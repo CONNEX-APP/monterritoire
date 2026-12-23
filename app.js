@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.8.1-essai';
+const APP_VERSION = '0.8.2-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -363,7 +363,10 @@ async function synchro(silencieux = true) {
     els.forEach((r) => {
       if (r.id in terre.supprimes) return;
       const [coll, o] = deLigne(r), loc = terre[coll].find((x) => x.id === r.id);
-      if (loc && enAttente(loc)) neuf[coll].push(loc); else { neuf[coll].push(o); envoye[r.id] = o.maj; }
+      if (loc && enAttente(loc)) neuf[coll].push(loc);
+      else if (loc) { // mise à jour SUR PLACE : une fiche ou un tracé ouvert garde le bon objet (bogue 23 déc. : tracé perdu après une synchro)
+        Object.keys(loc).forEach((k) => { if (!(k in o)) delete loc[k]; }); Object.assign(loc, o); neuf[coll].push(loc); envoye[r.id] = o.maj;
+      } else { neuf[coll].push(o); envoye[r.id] = o.maj; }
     });
     Object.keys(neuf).forEach((coll) => terre[coll].forEach((o) => { if (enAttente(o) && !neuf[coll].some((x) => x.id === o.id)) neuf[coll].push(o); })); // même id déjà relu : pas de doublon
     Object.assign(terre, neuf);
@@ -1722,6 +1725,7 @@ function editerTrace(o, kind, apres) {
   $('o-ok').textContent = 'ENREGISTRER';
   $('o-ok').onclick = () => {
     const e = EDIT; finEdit();
+    const coll = e.kind === 'zone' ? 'zones' : 'lignes'; e.o = terre[coll].find((x) => x.id === e.o.id) || e.o;
     e.o.coords = e.c; e.o.maj = nowIso(); saveTerre();
     if (typeof ANA !== 'undefined' && ANA.cache) delete ANA.cache[e.o.id];
     toast('Tracé enregistré'); if (e.apres) e.apres(e.o);
