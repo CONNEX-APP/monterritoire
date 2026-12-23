@@ -36,18 +36,39 @@ const ESSENCES = {
   humide: { nom: 'Milieu humide / aulnaie', c: '#5A8FA8' },
   autre: { nom: 'Autre', c: '#9A9A9A' },
 };
+/* Icônes tactiques (traits), couleur = currentColor */
+const SVG = (d, w = 1.7) => '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+const ICO = {
+  cache: SVG('<path d="M8 21V10M16 21V10M8 14h8M8 18h8"/><path d="M5 10h14l-2.5-5h-9z"/>'),
+  saline: SVG('<path d="M4 14l8-4 8 4-8 4z"/><path d="M4 14v3l8 4 8-4v-3"/><path d="M10 7c0-1.5 1-2.5 2-3 1 .5 2 1.5 2 3"/>'),
+  camera: SVG('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13.5" r="3.5"/>'),
+  repere: SVG('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'),
+  ruban: SVG('<path d="M6 21V3.5"/><path d="M6 4h11l-3 4 3 4H6"/>'),
+  arbre: SVG('<path d="M12 3l5 7h-3l4 6H6l4-6H7z"/><path d="M12 16v5"/>'),
+  danger: SVG('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.4"/>'),
+  stationnement: SVG('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M10 17V8h3a3 3 0 0 1 0 6h-3"/>'),
+  abri: SVG('<path d="M2 20L12 5l10 15z"/><path d="M12 20l-3.5-6h7z"/>'),
+  eau: SVG('<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>'),
+  autre: SVG('<circle cx="12" cy="12" r="4" fill="currentColor"/>'),
+  point: SVG('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+  zone: SVG('<path d="M12 3l8 5v8l-8 5-8-5V8z"/><path d="M8 13l3-3 2 2 3-3" opacity=".7"/>'),
+  ligne: SVG('<path d="M3 15c3-5 5 3 9-2s6-2 9-4"/>'),
+  trace: SVG('<path d="M8 3.5c1.8 0 2.8 1.8 2.8 4.3S9.8 11.5 8 11.5 5.2 9.9 5.2 7.4 6.2 3.5 8 3.5zM6 14h4M16 9.5c1.8 0 2.8 1.8 2.8 4.3s-1 3.7-2.8 3.7-2.8-1.6-2.8-4.1 1-3.9 2.8-3.9zM14 20h4"/>'),
+  lots: SVG('<path d="M4 4h16v16H4z"/><path d="M4 11h7v9M11 4v7h9"/>'),
+  bail: SVG('<path d="M3 20h18"/><path d="M5 20V11l7-6 7 6v9"/><path d="M10 20v-5h4v5"/>'),
+};
 const POINTS = {
-  cache: { nom: 'Cache à chevreuil', i: '🪜' },
-  saline: { nom: 'Saline', i: '🧂' },
-  camera: { nom: 'Caméra', i: '📷' },
-  repere: { nom: "Repère d'arpentage trouvé", i: '⊕' },
-  ruban: { nom: 'Ruban posé', i: '🎗️' },
-  arbre: { nom: 'Arbre marqué', i: '🌲' },
-  danger: { nom: 'Danger', i: '⚠️' },
-  stationnement: { nom: 'Stationnement', i: '🅿️' },
-  abri: { nom: 'Abri / camp', i: '🛖' },
-  eau: { nom: 'Source / ponceau', i: '💧' },
-  autre: { nom: 'Autre', i: '•' },
+  cache: { nom: 'Cache à chevreuil', i: ICO.cache },
+  saline: { nom: 'Saline', i: ICO.saline },
+  camera: { nom: 'Caméra', i: ICO.camera },
+  repere: { nom: "Repère d'arpentage trouvé", i: ICO.repere },
+  ruban: { nom: 'Ruban posé', i: ICO.ruban },
+  arbre: { nom: 'Arbre marqué', i: ICO.arbre },
+  danger: { nom: 'Danger', i: ICO.danger },
+  stationnement: { nom: 'Stationnement', i: ICO.stationnement },
+  abri: { nom: 'Abri / camp', i: ICO.abri },
+  eau: { nom: 'Source / ponceau', i: ICO.eau },
+  autre: { nom: 'Autre', i: ICO.autre },
 };
 const LIGNES = {
   ruisseau: { nom: 'Ruisseau', c: '#4FA3D9', w: 3 },
@@ -438,7 +459,7 @@ function renderMarkers() {
   terre.points.forEach((p) => {
     if (!visible(p)) return;
     const t = POINTS[p.type] || POINTS.autre;
-    const el = document.createElement('div'); el.className = 'pin' + (p.vis === 'moi' ? ' moi' : ''); el.textContent = t.i;
+    const el = document.createElement('div'); el.className = 'pin' + (p.vis === 'moi' ? ' moi' : ''); el.innerHTML = t.i;
     el.addEventListener('click', (e) => { e.stopPropagation(); fichePoint(p); });
     markers.push(new maplibregl.Marker({ element: el }).setLngLat(p.coord).addTo(map));
   });
@@ -660,7 +681,7 @@ function ficheLot(lot, ll) {
   if (owner) act.push([choisi ? 'RETIRER DE NOTRE TERRE' : 'AJOUTER À NOTRE TERRE', () => { toggleLot(lot); ficheLot(lot, ll); }, choisi ? 'ghost' : '']);
   if (owner && !choisi) act.push([voisin ? 'RETIRER DES VOISINS' : 'MARQUER VOISIN', () => { const i = terre.voisins.indexOf(lot); if (i >= 0) terre.voisins.splice(i, 1); else terre.voisins.push(lot); toucherMeta(); saveTerre(); ficheLot(lot, ll); }, 'ghost']);
   const bail = (terre.baux || []).find((b) => b.lot === lot);
-  fiche('<h3>' + (bail ? '🏕️ ' + esc(bail.desc || 'Bail') : 'Lot ' + esc(lot)) + '</h3><p class="muted">' + (choisi ? 'Fait partie de la terre' : voisin ? 'Terre voisine' : 'Lot voisin') + ' · ' + fmtHa(a) + '</p>' +
+  fiche('<h3>' + (bail ? '<span class="h-ic">' + ICO.bail + '</span>' + esc(bail.desc || 'Bail') : 'Lot ' + esc(lot)) + '</h3><p class="muted">' + (choisi ? 'Fait partie de la terre' : voisin ? 'Terre voisine' : 'Lot voisin') + ' · ' + fmtHa(a) + '</p>' +
     (bail ? '<p class="small muted">' + (bail.trace ? 'Limites tracées par toi à partir du plan du bail.' : 'Contour publié par le gouvernement.') + ' Seul un arpenteur-géomètre fixe la limite.</p>'
       : '<p class="small muted">Superficie calculée sur le plan du cadastre (illustratif). Seul un arpenteur-géomètre fixe la limite.</p>'), act);
 }
@@ -701,12 +722,12 @@ function bind(id, fn) { const el = $(id); if (el) el.onclick = fn; }
 function menuAjout() {
   if (!peutModifier()) { toast('Tu as accès à cette terre en lecture seulement.'); return; }
   sheet('<h2>AJOUTER</h2><div class="grid2">' +
-    '<button class="choix" id="a-point"><i>📍</i>Point</button>' +
-    '<button class="choix" id="a-repere"><i>⊕</i>Repère d\'arpentage</button>' +
-    '<button class="choix" id="a-zone"><i>▰</i>Zone d\'essence</button>' +
-    '<button class="choix" id="a-ligne"><i>〰</i>Ligne (ruisseau, chemin…)</button>' +
-    '<button class="choix" id="a-trace"><i>👣</i>Ligne en marchant</button>' +
-    (owner ? '<button class="choix" id="a-lots"><i>▦</i>Choisir nos lots</button>' : '') +
+    '<button class="choix" id="a-point"><i>' + ICO.point + '</i>Point</button>' +
+    '<button class="choix" id="a-repere"><i>' + ICO.repere + '</i>Repère d\'arpentage</button>' +
+    '<button class="choix" id="a-zone"><i>' + ICO.zone + '</i>Zone d\'essence</button>' +
+    '<button class="choix" id="a-ligne"><i>' + ICO.ligne + '</i>Ligne (ruisseau, chemin…)</button>' +
+    '<button class="choix" id="a-trace"><i>' + ICO.trace + '</i>Ligne en marchant</button>' +
+    (owner ? '<button class="choix" id="a-lots"><i>' + ICO.lots + '</i>Choisir nos lots</button>' : '') +
     '</div><div class="note">Touche la carte pour placer les sommets, ou utilise « ICI (GPS) » pour ajouter ta position (moyenne si tu restes immobile).</div>');
   bind('a-point', () => debutOutil('point'));
   bind('a-repere', () => debutOutil('repere'));
@@ -720,7 +741,7 @@ function menuListe() {
   const zones = terre.zones.map((z) => { const e = ESSENCES[z.essence] || ESSENCES.autre;
     return '<div class="item" data-z="' + z.id + '"><span class="sw" style="background:' + e.c + '"></span><div class="t"><b>' + esc(z.nom || e.nom) + '</b><span>' + esc(e.nom) + ' · ' + fmtHa(areaM2(ferme(z.coords))) + '</span></div></div>'; }).join('');
   const pts = terre.points.filter(visible).map((p) => { const t = POINTS[p.type] || POINTS.autre;
-    return '<div class="item" data-p="' + p.id + '"><span>' + t.i + '</span><div class="t"><b>' + esc(p.nom || t.nom) + '</b><span>' + esc(t.nom) + (pos ? ' · ' + fmtM(dist(pos, p.coord)) : '') + '</span></div></div>'; }).join('');
+    return '<div class="item" data-p="' + p.id + '"><span class="ic">' + t.i + '</span><div class="t"><b>' + esc(p.nom || t.nom) + '</b><span>' + esc(t.nom) + (pos ? ' · ' + fmtM(dist(pos, p.coord)) : '') + '</span></div></div>'; }).join('');
   const lg = terre.lignes.map((l) => { const t = LIGNES[l.type] || LIGNES.autre;
     return '<div class="item" data-l="' + l.id + '"><span class="sw" style="background:' + t.c + '"></span><div class="t"><b>' + esc(l.nom || t.nom) + '</b><span>' + esc(t.nom) + ' · ' + fmtM(lenM(l.coords)) + '</span></div></div>'; }).join('');
   // superficie par essence
@@ -1024,7 +1045,7 @@ function ficheBail(p, ll) {
   const act = [];
   if (owner && !deja) act.push(['TRACER LES LIMITES DE MON BAIL', () => { if (pickLots) finChoixLots(); outil = null; debutOutil('bail'); outil.bailId = id; outil.desc = p.Description_droit;
     if (map.getZoom() < 16.5) map.easeTo({ center: ll, zoom: 17 }); }]);
-  fiche('<h3>🏕️ Bail — ' + esc(String(p.Description_droit || 'droit foncier').replace(/^Fins d[e']\s?/i, '')) + '</h3><p class="muted small">Terres du domaine de l\'État' + (p.Nom_organisme_actuel ? ' · géré par ' + esc(p.Nom_organisme_actuel) : '') + (d ? ' · depuis le ' + d : '') + '</p>' +
+  fiche('<h3><span class="h-ic">' + ICO.bail + '</span>Bail — ' + esc(String(p.Description_droit || 'droit foncier').replace(/^Fins d[e']\s?/i, '')) + '</h3><p class="muted small">Terres du domaine de l\'État' + (p.Nom_organisme_actuel ? ' · géré par ' + esc(p.Nom_organisme_actuel) : '') + (d ? ' · depuis le ' + d : '') + '</p>' +
     (deja ? '<p class="small">Ce bail fait déjà partie de ta terre.</p>' : surf
       ? '<p class="small">Si c\'est ton bail, touche <b>TRACER LES LIMITES</b> puis touche ses coins en suivant le contour affiché sur la carte.</p>'
       : '<p class="small">Le gouvernement publie seulement le <b>point au centre</b> de ce bail. Si c\'est ton bail, trace son contour en touchant ses coins (aide-toi du plan joint à ton bail).</p>') +
@@ -1174,7 +1195,7 @@ function finOutil() {
   if (o.kind === 'bail') ajoutBail(o.bailId, { type: 'Polygon', coordinates: [ferme(c)] }, o.desc, true);
   if (o.kind === 'ligne' || o.kind === 'trace') formLigne({ id: null, type: o.kind === 'trace' ? 'ruban' : 'ruisseau', coords: c });
 }
-function opts(obj, cur) { return Object.entries(obj).map(([k, v]) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc((v.i ? v.i + ' ' : '') + v.nom) + '</option>').join(''); }
+function opts(obj, cur) { return Object.entries(obj).map(([k, v]) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc(v.nom) + '</option>').join(''); }
 // coin du cadastre le plus proche (coordonnées non décalées) pour un repère
 function coinProche(ll) {
   let best = null;
@@ -1255,7 +1276,7 @@ function formLigne(l) {
 /* ---------- Statut, mises à jour ---------- */
 function majHud() {
   const h = $('hud'); if (!h) return;
-  const t = new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });
+  const d = new Date(), t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   h.textContent = 'GPS: ' + (pos ? '±' + Math.round(acc || 0) + ' M // ' + pos[1].toFixed(4) + ' N ' + Math.abs(pos[0]).toFixed(4) + ' O' : '—') + ' // ' + t;
 }
 function refreshStatus() {
@@ -1329,6 +1350,7 @@ async function boot() {
   $('b-cherche').onclick = () => rechercher();
   $('b-zin').onclick = () => map.zoomIn(); $('b-zout').onclick = () => map.zoomOut();
   map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
+  map.once('idle', () => { const at = document.querySelector('.maplibregl-ctrl-attrib'); if (at) at.classList.remove('maplibregl-compact-show'); });
   majHud(); setInterval(majHud, 20000);
   $('b-loc').onclick = () => {
     follow = !follow; $('b-loc').classList.toggle('on', follow); startGps();

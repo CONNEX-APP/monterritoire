@@ -42,7 +42,7 @@ svg { display: block; }
 .maplibregl-ctrl-attrib { font-size: 9px; background: rgba(10,11,9,.75) !important; color: var(--muted); }
 .maplibregl-ctrl-attrib a { color: var(--muted); }
 .maplibregl-ctrl-scale { background: rgba(10,11,9,.8) !important; border-color: var(--creme) !important; color: var(--creme) !important; font: 600 11px var(--sans) !important; }
-#map-btns { position: absolute; right: 10px; top: 12px; display: flex; flex-direction: column; gap: 7px; z-index: 4; }
+#map-btns { position: absolute; right: 10px; top: calc(var(--safe-t) + 86px); display: flex; flex-direction: column; gap: 7px; z-index: 4; }
 .mbtn { width: 56px; height: 54px; border-radius: 8px; border: 1px solid var(--line); background: rgba(12,14,11,.9);
   color: #D9D6C8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0;
   box-shadow: 0 2px 8px rgba(0,0,0,.45); }
@@ -53,7 +53,7 @@ svg { display: block; }
 .zoom .mbtn { border: 0; border-radius: 0; height: 46px; box-shadow: none; }
 .zoom .mbtn + .mbtn { border-top: 1px solid var(--line); }
 .zoom .mbtn svg { width: 26px; height: 26px; }
-#gps-box { position: absolute; left: 10px; top: 12px; z-index: 4; background: rgba(12,14,11,.9);
+#gps-box { position: absolute; left: 10px; top: calc(var(--safe-t) + 86px); z-index: 4; background: rgba(12,14,11,.9);
   border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-family: 'Barlow Semi Condensed', var(--sans); font-weight: 600; font-size: 12px; line-height: 1.35; color: var(--creme); }
 .me { width: 18px; height: 18px; border-radius: 50%; background: var(--orange); border: 3px solid #fff; box-shadow: 0 0 0 7px rgba(232,137,58,.25); }
 .pin { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
@@ -158,3 +158,11 @@ textarea { min-height: 70px; resize: vertical; }
 .r-form { display: flex; gap: 8px; margin: 10px 0; } .r-form input { flex: 1; } .r-form .btn { flex: 0 0 56px; }
 
 @media (max-height: 700px) { .mbtn { height: 46px; } .mbtn span { display: none; } .zoom .mbtn { height: 40px; } }
+
+/* Icônes */
+.ico { width: 100%; height: 100%; }
+.pin svg { width: 19px; height: 19px; color: var(--creme); }
+.choix i { width: 28px; height: 28px; color: var(--creme); flex: none; }
+.item .ic { width: 22px; height: 22px; color: var(--creme); flex: none; }
+.h-ic { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; margin-right: 6px; color: var(--orange); }
+#fiche h3 .ico { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; color: var(--creme); }
