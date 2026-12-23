@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.7.4-essai';
+const APP_VERSION = '0.7.5-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -1345,11 +1345,16 @@ async function telecharger() {
     if (!cadastre) await loadCadastre(true);
     const tj = await (await fetch(TILEJSON, { cache: 'no-store' })).json(); const tpl = tj.tiles[0];
     const old = store.get('tileTemplate'); if (old && old !== tpl) await caches.delete(TILE_CACHE);
-    const b1 = zoneBbox(400), b2 = zoneBbox(3000), b3 = zoneBbox(15000);
-    const vect = tuiles(b3, 8, 10).concat(tuiles(b2, 11, 12), tuiles(b1, 13, 14)).map((t) => tileUrl(tpl, t));
+    // Chaque lot (ou groupe de lots voisins) a sa propre boîte : des lots éloignés les uns des autres
+    // ne font plus télécharger tout le territoire entre eux (bogue : 212 000 tuiles pour 6 lots).
+    const boites = (m) => { const l = rings.filter((r) => terre.lots.includes(r.lot)); return l.length ? l.map((r) => bboxBuf(r.ll, m)) : [zoneBbox(m)]; };
+    const multi = (bs, z0, z1) => { const vu = new Set(), out = []; bs.forEach((b) => tuiles(b, z0, z1).forEach((t) => { const k = t.join('/'); if (!vu.has(k)) { vu.add(k); out.push(t); } })); return out; };
+    const b2 = zoneBbox(3000), b3 = zoneBbox(15000);
+    const vect = tuiles(b3, 8, 10).concat(multi(boites(3000), 11, 12), multi(boites(400), 13, 14)).map((t) => tileUrl(tpl, t));
     ['0-255', '256-511', '8192-8447'].forEach((r) => vect.push(GLYPHS.replace('{fontstack}', encodeURIComponent(FONT)).replace('{range}', r)));
-    const sat = tuiles(zoneBbox(1500), 12, 14).concat(tuiles(b1, 15, 18)).map((t) => tileUrl(SAT_TILES, t))
-      .concat(tuiles(zoneBbox(1500), 10, 14).map((t) => tileUrl(DEM_TILES, t)));
+    let zSat = 18; while (zSat > 15 && multi(boites(400), 15, zSat).length > 12000) zSat--; // très grandes terres : on arrête plus tôt
+    const sat = multi(boites(1500), 12, 14).concat(multi(boites(400), 15, zSat)).map((t) => tileUrl(SAT_TILES, t))
+      .concat(multi(boites(1500), 10, 14).map((t) => tileUrl(DEM_TILES, t)));
     // territoires de chasse et itinéraires guidés (corridor de 800 m de chaque côté)
     const autres = terre.zones.filter((z) => z.essence === 'territoire').map((z) => ({ b: bboxBuf(z.coords, 1500), sat: true }));
     terre.lignes.filter((l) => l.type === 'route').forEach((l) => { for (let k = 0; k < l.coords.length; k += 40) autres.push({ b: bboxBuf(l.coords.slice(k, k + 41), 800), sat: false }); });
