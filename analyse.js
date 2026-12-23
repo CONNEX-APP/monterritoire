@@ -396,6 +396,14 @@ function imageChaleur(S, dedans, G) {
 
 /* ---------- 6. Affichage ---------- */
 const MODES = { cache: ['À L\'AFFÛT', 'dans une de mes caches'], promenade: ['EN PROMENADE', 'à l\'approche, contre le vent'], nouveaux: ['TROUVER DE NOUVEAUX COINS', 'zones chaudes à explorer'] };
+function noterObservation(res) { // observations de chasse : module Analyse (payant)
+  if (!exiger('analyse', 'Noter tes observations de chasse')) return;
+  fermerFiche();
+  menuTypePoint(null, (k) => {
+    if (!AFF.obs) { AFF.obs = true; localStorage.setItem('mt.aff', JSON.stringify(AFF)); renderData(); }
+    debutOutil('point'); outil.type = k; $('outil-txt').textContent = POINTS[k].nom + ' : touche la carte (ou ICI) pour le placer.';
+  }, true);
+}
 function choisirModeChasse(z) {
   sheet('<h2>COMMENT VEUX-TU CHASSER ?</h2>' + Object.entries(MODES).map(([k, m]) => '<div class="item" data-m="' + k + '"><span class="ic">' + ICO.terr + '</span><div class="t"><b>' + m[0] + '</b><span>' + m[1] + '</span></div></div>').join(''));
   $('sheet').querySelectorAll('[data-m]').forEach((it) => { it.onclick = () => { store.set('mode.chasse', it.dataset.m); fermerSheet(); analyserTerritoire(z); }; });
@@ -434,7 +442,8 @@ function afficherAnalyse(res) {
     (v ? '<p class="small"><b>Vent prévu</b> ' + esc(v.quand) + ' : du ' + dir8(v.de) + ' (' + Math.round(v.de) + '°), ' + v.kmh + ' km/h. Les postes sont placés sous le vent des zones.</p>' : '<p class="small muted">Vent indisponible : postes et trajets non calculés.</p>') +
     (res.depart ? '<p class="small">Trajets depuis « ' + esc(res.depart.nom) + ' » : <span style="color:#B6F23A">pointillé vert</span> = chemin vers chaque poste (P1, P2…), <span style="color:#3FE0FF">bleu</span> = promenade de chasse, blanc = trajet vers une de tes caches.</p>' : '<p class="small" style="color:#E8893A">Place ton point de départ (où tu stationnes) pour obtenir les trajets.</p>') +
     blocMode(res) + blocLune(res) +
-    (res.obs ? '<p class="small">📍 <b>' + res.obs + ' observation(s)</b> de ta part prises en compte (signes, crottes, orignaux vus). Plus tu en notes, plus l\'analyse colle à ton terrain.</p>' : '<p class="small muted">Astuce : note les pistes, crottes, frottures et orignaux vus (MARQUER) : l\'analyse en tiendra compte.</p>') +
+    '<h4>MES OBSERVATIONS</h4>' + (res.obs ? '<p class="small">📍 <b>' + res.obs + ' observation(s)</b> de ta part prises en compte (signes, crottes, orignaux vus). Plus tu en notes, plus l\'analyse colle à ton terrain.</p>' : '<p class="small muted">Note les pistes, crottes, frottures et orignaux vus : l\'analyse en tiendra compte la prochaine fois.</p>') +
+    '<div class="row"><button class="btn" id="ana-obs">+ NOTER UNE OBSERVATION</button><button class="btn ghost" id="ana-obsv">' + (AFF.obs ? 'CACHER' : 'VOIR') + ' SUR LA CARTE</button></div>' +
     (store.get('mode.chasse', 'nouveaux') === 'promenade' ? blocPromenade(res) : '') +
     '<div class="ana-liste">' + (res.spots.length ? res.spots.map((s) => '<div class="item" data-n="' + s.n + '"><span class="ana-no">' + s.n + '</span><div class="t"><b>Zone chaude ' + s.n + ' · ' + s.note + '/100</b><span>' + esc(s.raisons.slice(0, 2).join(' · ')) + '</span></div></div>').join('') : '<p class="muted small">Aucune zone forte dans ce territoire.</p>') + '</div>' +
     (res.eauInconnue ? '<p class="small" style="color:#FF6B4A">⚠ Les lacs n\'ont pas pu être chargés (serveur occupé) : les trajets pourraient traverser l\'eau. Relance l\'analyse dans quelques minutes.</p>' : '') +
@@ -445,6 +454,8 @@ function afficherAnalyse(res) {
   $('fiche').querySelectorAll('.ana-liste .item').forEach((it) => { it.onclick = () => ficheSpot(res, res.spots[+it.dataset.n - 1]); });
   $('fiche').querySelectorAll('.ana-cache').forEach((it) => { it.onclick = () => ficheCache(res, res.caches[+it.dataset.k]); });
   const bp = $('ana-prom'); if (bp) bp.onclick = () => fichePromenade(res);
+  const bo = $('ana-obs'); if (bo) bo.onclick = () => noterObservation(res);
+  const bv = $('ana-obsv'); if (bv) bv.onclick = () => { AFF.obs = !AFF.obs; localStorage.setItem('mt.aff', JSON.stringify(AFF)); renderData(); afficherAnalyse(res); };
   $('fiche').querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { store.set('mode.chasse', b.dataset.mode); afficherAnalyse(res); }; });
   const br = $('ana-reco'); if (br) { const b = meilleureCache(res); br.onclick = () => ficheCache(res, b.x); }
   const m = store.get('mode.chasse', 'nouveaux'), b0 = m === 'cache' && meilleureCache(res);

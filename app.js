@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.9.1-essai';
+const APP_VERSION = '0.9.2-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -106,8 +106,10 @@ const ESPECES = {
   dindon: { nom: 'Dindon sauvage', i: IMG('dindon') }, lievre: { nom: 'Lièvre' }, gelinotte: { nom: 'Gélinotte / tétras' }, becasse: { nom: 'Bécasse' },
   sauvagine: { nom: 'Sauvagine (canards, oies)' }, coyote: { nom: 'Coyote / renard' }, loup: { nom: 'Loup' }, autre: { nom: 'Autre' },
 };
-function menuTypePoint(cur, cb) {
-  sheet('<h2>QUEL POINT?</h2>' + Object.entries(GROUPES_PTS).map(([g, titre]) => '<h4>' + titre + '</h4><div class="ptgrid">' +
+const estObs = (p) => { const t = POINTS[p.type || p]; return !!t && (t.g === 'signes' || t.g === 'gibier'); };
+function menuTypePoint(cur, cb, obs) { // obs : seulement les observations de chasse (menu de l'analyse); sinon on les cache du menu MARQUER
+  const grp = Object.entries(GROUPES_PTS).filter(([g]) => (obs || (cur && estObs(cur)) ? g === 'signes' || g === 'gibier' : g !== 'signes' && g !== 'gibier'));
+  sheet('<h2>' + (obs ? 'NOTER UNE OBSERVATION' : 'QUEL POINT?') + '</h2>' + grp.map(([g, titre]) => '<h4>' + titre + '</h4><div class="ptgrid">' +
     Object.entries(POINTS).filter(([, t]) => t.g === g).map(([k, t]) => '<button class="ptc' + (k === cur ? ' sel' : '') + '" data-k="' + k + '">' + t.i + '<span>' + esc(t.nom) + '</span></button>').join('') + '</div>').join(''));
   $('sheet').querySelectorAll('.ptc').forEach((b) => { b.onclick = () => { fermerSheet(); cb(b.dataset.k); }; });
 }
@@ -253,7 +255,7 @@ let abonnement = null;
 let fond = (() => { try { return JSON.parse(localStorage.getItem('mt.fond')) || 'sat'; } catch (e) { return 'sat'; } })();
 if (!['sat', 'otm', 'nuit', 'dark', 'positron', 'liberty'].includes(fond)) fond = 'sat';
 let owner = false, satOn = true, lotsOn = true, essOn = true, follow = false;
-const AFF_DEF = { lots: true, voisins: true, baux: true, ess: true, gouv: false, terr: true, partages: true, points: true, lignes: true, analyse: true };
+const AFF_DEF = { lots: true, voisins: true, baux: true, ess: true, gouv: false, terr: true, partages: true, points: true, obs: false, lignes: true, analyse: true };
 let AFF = Object.assign({}, AFF_DEF, JSON.parse(localStorage.getItem('mt.aff') || '{}'));
 lotsOn = AFF.lots; essOn = AFF.ess;
 let suivi = null;         // { ri, dir } : ligne suivie
@@ -643,7 +645,7 @@ function menuAffichage() {
   const L = [
     ['lots', 'Lignes de lots et coins', ICO.lots], ['voisins', 'Terres voisines', ICO.lots], ['baux', 'Baux (terres publiques)', ICO.bail],
     ['terr', 'Mes territoires de chasse', ICO.terr], ['partages', 'Territoires partagés par d\'autres', ICO.terr],
-    ['points', 'Points (caches, salines…)', ICO.point], ['lignes', 'Chemins, sentiers, ruisseaux tracés', ICO.ligne],
+    ['points', 'Points (caches, salines…)', ICO.point], ['obs', 'Observations de chasse (signes, gibier vu)', ICO.point], ['lignes', 'Chemins, sentiers, ruisseaux tracés', ICO.ligne],
     ['ess', 'Mes zones d\'essences', ICO.arbre], ['gouv', 'Peuplements forestiers du gouvernement', ICO.arbre], ['analyse', 'Analyse de chasse (zones chaudes)', ICO.terr]];
   sheet('<h2>AFFICHAGE</h2><p class="muted small">Coche ce que tu veux voir sur la carte.</p><div class="aff-liste">' +
     L.map(([k, t, i]) => '<label class="aff"><span class="ic">' + i + '</span><span class="t">' + esc(t) + (k === 'gouv' ? '<em>Carte écoforestière du MRNF. <b style="color:#2E7D4F">■</b> résineux <b style="color:#7FA650">■</b> mélangé <b style="color:#C9D84A">■</b> feuillus <b style="color:#E8893A">■</b> coupe ou brûlis de moins de 20 ans <b style="color:#6FB0E0">■</b> plantation. Zoome sur ton secteur; touche un peuplement pour le détail.</em>' : '') + '</span><input type="checkbox" data-k="' + k + '"' + (AFF[k] ? ' checked' : '') + '></label>').join('') + '</div>');
@@ -697,6 +699,7 @@ function renderMarkers() {
   markers.forEach((m) => m.remove()); markers = [];
   terre.points.forEach((p) => {
     if (!visible(p) || !AFF.points) return;
+    if (estObs(p) && !AFF.obs) return; // observations de chasse : cachées sauf si cochées (AFFICHAGE ou analyse)
     const t = POINTS[p.type] || POINTS.autre;
     const el = document.createElement('div'); el.className = 'pin' + (p.vis === 'moi' ? ' moi' : ''); el.innerHTML = t.i;
     el.addEventListener('click', (e) => { e.stopPropagation(); if (!$('ligne').hidden) { const t = POINTS[p.type] || POINTS.autre; allerVersPoint(p.coord, p.nom || t.nom, t.nom); return; } fichePoint(p); });
@@ -1136,7 +1139,7 @@ function ficheZone(z, lot) {
 }
 const txtEsp = (l) => (l || []).map((k) => (ESPECES[k] || { nom: k }).nom).join(' · ');
 function ficheTerr(z) {
-  const act = [[(aAnalyse() ? '' : '🔒 ') + 'ANALYSER (ORIGNAL)', () => choisirModeChasse(z)]];
+  const act = [[(aAnalyse() ? '' : '🔒 ') + 'ANALYSER (ORIGNAL)', () => choisirModeChasse(z)], [(aAnalyse() ? '' : '🔒 ') + '+ OBSERVATION', () => noterObservation(), 'ghost']];
   if (store.get('analyse.' + z.id)) act.push(['DERNIÈRE ANALYSE', () => afficherAnalyse(store.get('analyse.' + z.id)), 'ghost']);
   if (peutModifier()) act.push(['MODIFIER', () => formTerr(z), 'ghost']);
   fiche('<h3><span class="h-ic">' + ICO.terr + '</span>' + esc(z.nom || 'Territoire de chasse') + '</h3><p class="muted small">Territoire de chasse · ' + fmtHa(areaM2(ferme(z.coords))) + (z.partage ? ' · <b style="color:#A8B67E">PARTAGÉ</b>' : ' · privé') + '</p>' + (z.especes && z.especes.length ? '<p class="small"><b>Espèces :</b> ' + esc(txtEsp(z.especes)) + '</p>' : '') + (z.note ? '<p>' + esc(z.note) + '</p>' : ''), act);
