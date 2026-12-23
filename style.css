@@ -200,3 +200,13 @@ ul.ana-r { margin: 6px 0 8px 18px; padding: 0; font-size: 14px; line-height: 1.4
 .att-box span { font-size: 13px; color: #9a9a8a; }
 .att-rond { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #3A3F31; border-top-color: #E8893A; animation: tourne 0.9s linear infinite; }
 @keyframes tourne { to { transform: rotate(360deg); } }
+
+em.ok { font-style: normal; color: #9BC26B; font-weight: 600; }
+em.ko { font-style: normal; color: #FF6B4A; font-weight: 600; }
+.ana-heures { display: grid; gap: 6px; margin: 6px 0; }
+.ana-heures div { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; display: flex; flex-direction: column; }
+.ana-heures div.top { border-color: #E8893A; background: rgba(232,137,58,.1); }
+.ana-heures span { font-size: 12px; color: #9a9a8a; }
+.ana-barres { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin: 6px 0 16px; }
+.ana-barres i { flex: 1; border-radius: 2px 2px 0 0; position: relative; }
+.ana-barres i span { position: absolute; bottom: -14px; left: 50%; transform: translateX(-50%); font-size: 8px; color: #8a8a7a; font-style: normal; }

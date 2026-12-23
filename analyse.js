@@ -88,13 +88,41 @@ async function reliefGrille(G) {
 /* ---------- 4. Vent (Open-Meteo) ---------- */
 async function ventPrevu(ll) {
   try {
-    const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + ll[1].toFixed(3) + '&longitude=' + ll[0].toFixed(3) + '&hourly=wind_direction_10m,wind_speed_10m&timezone=America%2FToronto&forecast_days=2');
-    const j = await r.json(), t = j.hourly.time, now = new Date();
-    // prochain lever de jour de chasse : 6 h demain (ou aujourd'hui s'il est avant 5 h)
-    const cible = new Date(now); if (now.getHours() >= 5) cible.setDate(cible.getDate() + 1); cible.setHours(6, 0, 0, 0);
-    const iso = cible.getFullYear() + '-' + String(cible.getMonth() + 1).padStart(2, '0') + '-' + String(cible.getDate()).padStart(2, '0') + 'T06:00';
-    let k = t.indexOf(iso); if (k < 0) k = 0;
-    return { de: j.hourly.wind_direction_10m[k], kmh: Math.round(j.hourly.wind_speed_10m[k]), quand: cible.toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }) + ', 6 h' };
+    const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + ll[1].toFixed(3) + '&longitude=' + ll[0].toFixed(3) +
+      '&hourly=wind_direction_10m,wind_speed_10m,precipitation,temperature_2m&daily=sunrise,sunset&timezone=America%2FToronto&forecast_days=3');
+    const j = await r.json(), H = j.hourly, now = new Date();
+    const jourIso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    // vent pour les postes : 6 h demain (ou aujourd'hui s'il est avant 5 h)
+    const cible = new Date(now); if (now.getHours() >= 5) cible.setDate(cible.getDate() + 1);
+    let k = H.time.indexOf(jourIso(cible) + 'T06:00'); if (k < 0) k = 0;
+    const v = { de: H.wind_direction_10m[k], kmh: Math.round(H.wind_speed_10m[k]), quand: cible.toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }) + ', 6 h' };
+    // meilleures heures pour se promener : aujourd'hui s'il reste du jour, sinon demain
+    const jour = new Date(now); if (now.getHours() >= 15) jour.setDate(jour.getDate() + 1);
+    const di = j.daily.time.indexOf(jourIso(jour));
+    if (di >= 0) {
+      const lever = new Date(j.daily.sunrise[di]), coucher = new Date(j.daily.sunset[di]);
+      const heures = [];
+      for (let i = 0; i < H.time.length; i++) {
+        if (!H.time[i].startsWith(jourIso(jour))) continue;
+        const t = new Date(H.time[i]), h = t.getHours() + 0.5;
+        if (t < new Date(lever.getTime() - 3600000) || t > coucher) continue;
+        if (jour.toDateString() === now.toDateString() && t.getHours() < now.getHours()) continue;
+        const dl = h - (lever.getHours() + lever.getMinutes() / 60), dc = h - (coucher.getHours() + coucher.getMinutes() / 60);
+        let act = Math.max(Math.exp(-((dl - 0.75) ** 2) / 2.2), Math.exp(-((dc + 0.75) ** 2) / 2.2), 0.3); // l'orignal bouge surtout à l'aube et au crépuscule
+        const w = H.wind_speed_10m[i], p = H.precipitation[i], te = H.temperature_2m[i];
+        if (w > 30) act *= 0.45; else if (w > 20) act *= 0.7; else if (w < 3) act *= 0.85; // vent nul : odeur qui tourne
+        if (p > 2) act *= 0.5; else if (p > 0.3) act *= 0.85;
+        if (te > 18) act *= 0.65; else if (te > 12) act *= 0.85;
+        heures.push({ h: t.getHours(), note: Math.round(act * 100), vent: Math.round(w), de: H.wind_direction_10m[i], pluie: p, temp: Math.round(te) });
+      }
+      // regrouper en plages (note >= 60)
+      const plages = []; let cur = null;
+      heures.forEach((x) => { if (x.note >= 60) { if (cur && x.h === cur.fin) { cur.fin = x.h + 1; cur.notes.push(x); } else { cur = { debut: x.h, fin: x.h + 1, notes: [x] }; plages.push(cur); } } else cur = null; });
+      plages.forEach((p) => { p.note = Math.round(p.notes.reduce((a, b) => a + b.note, 0) / p.notes.length); p.de = p.notes[0].de; p.vent = Math.round(p.notes.reduce((a, b) => a + b.vent, 0) / p.notes.length); p.temp = p.notes[0].temp; delete p.notes; });
+      plages.sort((a, b) => b.note - a.note);
+      v.journee = { jour: jour.toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }), lever: lever.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }), coucher: coucher.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }), heures, plages: plages.slice(0, 3) };
+    }
+    return v;
   } catch (e) { return null; }
 }
 const DIR8 = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'];
@@ -198,8 +226,35 @@ function calculer(z, G, D, relief, vent, dep) {
     }
     res.spots.push({ n: k + 1, ll, note: Math.round(Sl[s.c] * 100), raisons, poste, trajet });
   });
+  // tes caches et miradors déjà placés : bon ou mauvais vent, et comment t'y rendre
+  const zonesLL = spots.map((x) => G.ll(x.i, x.j));
+  res.caches = terre.points.filter((p) => TYPES_POSTE.includes(p.type) && visible(p)).map((p) => {
+    const [i, j] = G.ij(p.coord); if (i < 0 || j < 0 || i >= G.nx || j >= G.ny) return null;
+    const c = j * G.nx + i, t = POINTS[p.type] || POINTS.autre;
+    let zone = null; zonesLL.forEach((z, k) => { const d = dist(z, p.coord); if (d < 450 && (!zone || d < zone.d)) zone = { n: k + 1, d }; });
+    let ventOk = null;
+    if (vent && zone) { const b = bearing(zonesLL[zone.n - 1], p.coord), sous = (vent.de + 180) % 360; ventOk = Math.abs(((b - sous + 540) % 360) - 180) < 60; }
+    const trajet = vent && dep ? trajetGrille(G, dep.ll, p.coord, Sl, eau, chemins, zonesLL, vent.de) : null;
+    return { id: p.id, nom: p.nom || t.nom, type: t.nom, ll: p.coord, note: Math.round(Sl[c] * 100), zone, ventOk, trajet };
+  }).filter(Boolean).sort((a, b) => b.note - a.note);
+  // promenade (chasse à l'approche) : on longe les zones chaudes en marchant contre le vent, puis on revient par les chemins
+  res.promenade = null;
+  if (dep && spots.length && vent) {
+    const pl = vent.journee && vent.journee.plages[0], de = pl ? pl.de : vent.de, rad = de * Math.PI / 180;
+    const axe = (ll) => (ll[0] - dep.ll[0]) * Math.sin(rad) * Math.cos(ll[1] * Math.PI / 180) + (ll[1] - dep.ll[1]) * Math.cos(rad); // vers d'où vient le vent
+    const bords = spots.map((s2) => { const ll = G.ll(s2.i, s2.j), b = (de + 180) % 360, r2 = b * Math.PI / 180, dm = 90; return [ll[0] + dm * Math.sin(r2) / (111320 * Math.cos(ll[1] * Math.PI / 180)), ll[1] + dm * Math.cos(r2) / 111320]; });
+    // garder les zones les plus proches du départ (boucle d'environ 4 km max)
+    let choix = bords.map((ll, k) => ({ ll, k, d: dist(dep.ll, ll) })).sort((a, b) => a.d - b.d).slice(0, 3);
+    while (choix.length > 1 && 2.6 * choix[choix.length - 1].d > 4000) choix.pop();
+    const ordre = choix.sort((a, b) => axe(a.ll) - axe(b.ll));
+    const etapes = [dep.ll].concat(ordre.map((o) => o.ll)), pts = [];
+    for (let k = 1; k < etapes.length; k++) { const t = trajetGrille(G, etapes[k - 1], etapes[k], Sl, eau, chemins, [], de, 1.5); if (t) pts.push(...(pts.length ? t.slice(1) : t)); }
+    const retour = trajetGrille(G, etapes[etapes.length - 1], dep.ll, Sl, eau, chemins, zonesLL, de);
+    if (pts.length && retour) res.promenade = { aller: pts, retour, ordre: ordre.map((o) => o.k + 1), de, longueur: lenM(pts) + lenM(retour) };
+  }
   return res;
 }
+const TYPES_POSTE = ['mirador', 'cache', 'tente', 'tir'];
 function cheminsGrille(G, D) { // cellules sur un chemin (tracés de l'utilisateur + chemins forestiers du MRNF)
   const m = new Uint8Array(G.nx * G.ny);
   const trace = (pts) => pts.forEach((p, k) => { if (!k) return; const a = pts[k - 1], n = Math.ceil(dist(a, p) / (G.cell / 2)) || 1; for (let t = 0; t <= n; t++) { const [i, j] = G.ij([a[0] + (p[0] - a[0]) * t / n, a[1] + (p[1] - a[1]) * t / n]); if (i >= 0 && j >= 0 && i < G.nx && j < G.ny) m[j * G.nx + i] = 1; } });
@@ -207,13 +262,13 @@ function cheminsGrille(G, D) { // cellules sur un chemin (tracés de l'utilisate
   (D.chemins.features || []).forEach((f) => (f.geometry.coordinates || []).forEach(trace));
   return m;
 }
-function trajetGrille(G, A, B, S, eau, chemins, spots, ventDe) { // A* sur la grille : chemins faciles, évite les zones chaudes et le côté au vent des zones
+function trajetGrille(G, A, B, S, eau, chemins, spots, ventDe, chaud = 6) { // A* sur la grille : chemins faciles, évite les zones chaudes et le côté au vent des zones
   const [ai, aj] = G.ij(A), [bi, bj] = G.ij(B); if (ai < 0 || aj < 0 || ai >= G.nx || aj >= G.ny || bi < 0 || bj < 0 || bi >= G.nx || bj >= G.ny) return null;
   const N = G.nx * G.ny, cout = new Float32Array(N);
   for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) {
     const c = j * G.nx + i, ll = G.ll(i, j); let k = chemins[c] ? 0.35 : 1;
     if (eau[c] >= 1) k += 12; else if (eau[c] >= 0.6) k += 2;
-    if (S[c] >= 0.5) k += 6 * S[c];
+    if (S[c] >= 0.5) k += chaud * S[c];
     for (const s of spots) { const d = dist(s, ll); if (d < 350) { const b = bearing(s, ll), diff = Math.abs(((b - ventDe + 540) % 360) - 180); if (diff < 70) k += 5 * (1 - d / 350); } }
     cout[c] = k;
   }
@@ -258,10 +313,50 @@ function afficherAnalyse(res) {
     (v ? '<p class="small"><b>Vent prévu</b> ' + esc(v.quand) + ' : du ' + dir8(v.de) + ' (' + Math.round(v.de) + '°), ' + v.kmh + ' km/h. Les postes sont placés sous le vent des zones.</p>' : '<p class="small muted">Vent indisponible : postes et trajets non calculés.</p>') +
     (res.depart ? '<p class="small">Trajets depuis « ' + esc(res.depart.nom) + ' ».</p>' : '<p class="small" style="color:#E8893A">Place ton point de départ (où tu stationnes) pour obtenir les trajets.</p>') +
     '<div class="ana-liste">' + (res.spots.length ? res.spots.map((s) => '<div class="item" data-n="' + s.n + '"><span class="ana-no">' + s.n + '</span><div class="t"><b>Zone chaude ' + s.n + ' · ' + s.note + '/100</b><span>' + esc(s.raisons.slice(0, 2).join(' · ')) + '</span></div></div>').join('') : '<p class="muted small">Aucune zone forte dans ce territoire.</p>') + '</div>' +
+    blocCaches(res) + blocPromenade(res) +
     (res.couvert < 0.6 ? '<p class="small" style="color:#E8893A">Données forestières incomplètes pour ' + Math.round((1 - res.couvert) * 100) + ' % du secteur : résultat moins fiable.</p>' : '') +
     '<p class="small muted">Potentiel d\'habitat calculé avec la carte écoforestière du MRNF (CC-BY 4.0), le relief et la météo. Ce n\'est pas une garantie de présence. Analyse du ' + new Date(res.date).toLocaleDateString('fr-CA') + '.</p>',
     [[res.depart ? 'CHANGER MON DÉPART' : 'PLACER MON DÉPART', () => { ANA.choixDepart = res.id; fermerFiche(); toast('Touche la carte à l\'endroit où tu stationnes (camion, VTT).', 5000); }], ['EFFACER', () => { effacerAnalyse(); fermerFiche(); }, 'ghost']]);
   $('fiche').querySelectorAll('.ana-liste .item').forEach((it) => { it.onclick = () => ficheSpot(res, res.spots[+it.dataset.n - 1]); });
+  $('fiche').querySelectorAll('.ana-cache').forEach((it) => { it.onclick = () => ficheCache(res, res.caches[+it.dataset.k]); });
+  const bp = $('ana-prom'); if (bp) bp.onclick = () => fichePromenade(res);
+}
+function blocCaches(res) {
+  if (!res.caches || !res.caches.length) return '';
+  return '<h4>TES CACHES ET MIRADORS</h4><div class="ana-liste">' + res.caches.map((c, k) => '<div class="item ana-cache" data-k="' + k + '"><span class="ic">' + (POINTS[(terre.points.find((p) => p.id === c.id) || {}).type] || POINTS.autre).i + '</span><div class="t"><b>' + esc(c.nom) + ' · ' + c.note + '/100</b><span>' +
+    (c.ventOk === true ? '<em class="ok">bon vent demain</em>' : c.ventOk === false ? '<em class="ko">mauvais vent demain</em>' : 'aucune zone chaude proche') + (c.trajet ? ' · trajet ' + fmtM(lenM(c.trajet)) : '') + '</span></div></div>').join('') + '</div>';
+}
+function blocPromenade(res) {
+  const j = res.vent && res.vent.journee;
+  let h = '';
+  if (j) h += '<h4>MEILLEURES HEURES · ' + esc(j.jour.toUpperCase()) + '</h4><p class="small">Lever du soleil ' + esc(j.lever) + ' · coucher ' + esc(j.coucher) + '</p>' +
+    (j.plages.length ? '<div class="ana-heures">' + j.plages.map((p, k) => '<div class="' + (k === 0 ? 'top' : '') + '"><b>' + p.debut + ' h – ' + p.fin + ' h</b><span>' + p.note + '/100 · vent ' + dir8(p.de) + ' ' + p.vent + ' km/h · ' + p.temp + ' °C</span></div>').join('') + '</div>' : '<p class="small muted">Aucune bonne plage (vent fort, pluie ou chaleur).</p>') +
+    '<div class="ana-barres">' + j.heures.map((x) => '<i title="' + x.h + ' h" style="height:' + Math.max(6, x.note) + '%;background:' + (x.note >= 60 ? '#E8893A' : '#3A3F31') + '"><span>' + x.h + '</span></i>').join('') + '</div>';
+  if (res.promenade) h += '<button class="btn" id="ana-prom" style="width:100%;margin-top:8px">PROMENADE DE CHASSE · ' + fmtM(res.promenade.longueur) + '</button>';
+  else if (!res.depart) h += '<p class="small muted">Place ton départ pour obtenir la promenade de chasse.</p>';
+  return h;
+}
+function montrerTrajet(t, couleur) { const src = map.getSource('ana-sel'); if (src) src.setData(fc(t ? [{ type: 'Feature', properties: { c: couleur || '#FFFFFF' }, geometry: { type: 'LineString', coordinates: t } }] : [])); }
+function ficheCache(res, c) {
+  map.easeTo({ center: c.ll, zoom: Math.max(map.getZoom(), 15.5) }); montrerTrajet(c.trajet, '#FFFFFF');
+  const v = res.vent, act = [];
+  if (c.trajet) act.push(['Y ALLER (TRAJET)', () => { allerVersPoint(c.ll, c.nom, c.type); if (ptCible) { ptCible.routeFixe = c.trajet; majLigne(); } }]);
+  act.push(['RETOUR', () => { montrerTrajet(null); afficherAnalyse(res); }, 'ghost']);
+  fiche('<h3>' + esc(c.nom) + ' · ' + c.note + '/100</h3><p class="muted small">' + esc(c.type) + '</p>' +
+    (c.zone ? '<p class="small">À ' + fmtM(c.zone.d) + ' de la zone chaude ' + c.zone.n + '.</p>' : '<p class="small">Aucune zone chaude à moins de 450 m.</p>') +
+    (c.ventOk === true ? '<p class="small"><em class="ok">Bon vent</em> ' + esc(v.quand) + ' : vent du ' + dir8(v.de) + ', ton odeur part à l\'opposé de la zone.</p>' : '') +
+    (c.ventOk === false ? '<p class="small"><em class="ko">Mauvais vent</em> ' + esc(v.quand) + ' : vent du ' + dir8(v.de) + ', ton odeur va vers la zone. Choisis une autre cache ce matin-là.</p>' : '') +
+    (c.trajet ? '<p class="small"><b>Trajet</b> de ' + fmtM(lenM(c.trajet)) + ' depuis « ' + esc(res.depart.nom) + ' » (en blanc) : il passe par les chemins, contourne les zones chaudes et évite le côté au vent.</p>' : (res.depart ? '' : '<p class="small muted">Place ton départ pour obtenir le trajet.</p>')), act);
+}
+function fichePromenade(res) {
+  const p = res.promenade, j = res.vent && res.vent.journee, pl = j && j.plages[0];
+  map.easeTo({ center: res.depart.ll }); montrerTrajet(p.aller.concat(p.retour.slice(1)), '#3FE0FF');
+  fiche('<h3>PROMENADE DE CHASSE · ' + fmtM(p.longueur) + '</h3>' +
+    '<p class="small">' + (pl ? '<b>Meilleur moment : ' + pl.debut + ' h – ' + pl.fin + ' h</b> (vent du ' + dir8(p.de) + ', ' + pl.vent + ' km/h). ' : '') +
+    'Le trajet (en bleu) part de « ' + esc(res.depart.nom) + ' », longe les zones chaudes ' + p.ordre.join(', ') + ' en marchant <b>contre le vent</b>, puis revient par le chemin le plus facile.</p>' +
+    '<ul class="ana-r"><li>Avance lentement : quelques pas, puis arrête et écoute.</li><li>Reste en bordure des zones chaudes, sans les traverser.</li><li>Si le vent tourne, refais l\'analyse.</li></ul>',
+    [['SUIVRE LA PROMENADE', () => { allerVersPoint(p.aller[p.aller.length - 1], 'Promenade (fin de l\'aller)', 'Promenade'); if (ptCible) { ptCible.routeFixe = p.aller; majLigne(); } }],
+     ['RETOUR', () => { montrerTrajet(null); afficherAnalyse(res); }, 'ghost']]);
 }
 function ficheSpot(res, s) {
   map.easeTo({ center: s.ll, zoom: Math.max(map.getZoom(), 15.5) });
@@ -283,6 +378,8 @@ function ajouterCouchesAnalyse() {
   map.addLayer({ id: 'ana-img', type: 'raster', source: 'ana-img', paint: { 'raster-opacity': 0.75, 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, avant);
   map.addSource('ana-tr', { type: 'geojson', data: tr });
   map.addLayer({ id: 'ana-tr', type: 'line', source: 'ana-tr', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#B6F23A', 'line-width': 3, 'line-dasharray': [2, 1.5] } });
+  map.addSource('ana-sel', { type: 'geojson', data: fc([]) });
+  map.addLayer({ id: 'ana-sel', type: 'line', source: 'ana-sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 4.5, 'line-opacity': 0.95 } });
   map.addSource('ana-pts', { type: 'geojson', data: pts });
   map.addLayer({ id: 'ana-pts', type: 'circle', source: 'ana-pts', paint: { 'circle-radius': ['case', ['==', ['get', 'k'], 'spot'], 13, 9], 'circle-color': ['case', ['==', ['get', 'k'], 'spot'], '#C81414', '#0E100C'], 'circle-stroke-color': ['case', ['==', ['get', 'k'], 'spot'], '#FFE14D', '#B6F23A'], 'circle-stroke-width': 2.5 } });
   map.addLayer({ id: 'ana-pts-t', type: 'symbol', source: 'ana-pts', layout: { 'text-field': ['get', 't'], 'text-font': [FONT], 'text-size': ['case', ['==', ['get', 'k'], 'spot'], 14, 10], 'text-allow-overlap': true }, paint: { 'text-color': ['case', ['==', ['get', 'k'], 'spot'], '#FFFFFF', '#B6F23A'] } });
@@ -294,13 +391,13 @@ function ajouterCouchesAnalyse() {
 }
 function effacerAnalyse() {
   ANA.actif = null;
-  ['ana-pts-t', 'ana-pts', 'ana-tr', 'ana-img'].forEach((l) => { if (map.getLayer(l)) map.removeLayer(l); });
-  ['ana-pts', 'ana-tr', 'ana-img'].forEach((s) => { if (map.getSource(s)) map.removeSource(s); });
+  ['ana-pts-t', 'ana-pts', 'ana-sel', 'ana-tr', 'ana-img'].forEach((l) => { if (map.getLayer(l)) map.removeLayer(l); });
+  ['ana-pts', 'ana-sel', 'ana-tr', 'ana-img'].forEach((s) => { if (map.getSource(s)) map.removeSource(s); });
 }
 function ecranModule(ok) {
   sheet('<h2>MODULE ANALYSE DE CHASSE</h2>' +
     '<p>Analyse ton territoire pour l\'<b>orignal</b> : carte des <b>zones chaudes</b>, les 5 meilleurs endroits, un <b>poste</b> sous le vent pour chacun et un <b>trajet</b> qui arrive vent de face.</p>' +
-    '<ul class="ana-r"><li>Essences, âge des peuplements, coupes et brûlis (carte écoforestière du MRNF)</li><li>Eau et milieux humides, chemins forestiers</li><li>Relief et pente</li><li>Vent prévu au lever du jour</li></ul>' +
+    '<ul class="ana-r"><li>Tes caches et miradors déjà placés : bon ou mauvais vent, et trajet pour t\'y rendre</li><li>Promenade de chasse contre le vent et meilleures heures de la journée</li><li>Essences, âge des peuplements, coupes et brûlis (carte écoforestière du MRNF)</li><li>Eau et milieux humides, chemins forestiers</li><li>Relief et pente</li><li>Vent prévu au lever du jour</li></ul>' +
     '<div class="note">Module payant en plus de l\'abonnement. <b>Mode test : gratuit</b>, aucun paiement.</div>' +
     '<div class="row"><button class="btn" id="m-ok">ACTIVER (TEST)</button><button class="btn ghost" id="m-x">PLUS TARD</button></div>');
   bind('m-x', fermerSheet); bind('m-ok', () => { fermerSheet(); ok(); });
