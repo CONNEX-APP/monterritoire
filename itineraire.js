@@ -16,6 +16,7 @@ const fmtKm = (m) => (m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',') + '
 /* ---------- Enregistrer en roulant ---------- */
 function debutEnregistrement() {
   if (IT.rec) return;
+  if (!exiger('base', 'Enregistrer un itinéraire guidé')) return;
   startGps(); keepAwake(true);
   IT.rec = { coords: [], reperes: [], t: setInterval(() => {
     if (!pos || (acc && acc > 40)) return;

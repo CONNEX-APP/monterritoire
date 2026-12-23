@@ -160,7 +160,7 @@ const dir8 = (b) => DIR8[Math.round(((b % 360) + 360) % 360 / 45) % 8];
 /* ---------- 5. Analyse ---------- */
 async function analyserTerritoire(z) {
   if (!navigator.onLine) { const old = store.get('analyse.' + z.id); if (old) { afficherAnalyse(old); toast('Hors ligne : dernière analyse affichée.'); } else toast('L\'analyse a besoin du réseau la première fois.'); return; }
-  if (!store.get('modAnalyseOk')) { return ecranModule(() => { store.set('modAnalyseOk', true); analyserTerritoire(z); }); }
+  if (!exiger('analyse', 'Analyser ton territoire de chasse')) return;
   fermerFiche(); fermerSheet();
   const zc = ferme(z.coords), lons = zc.map((p) => p[0]), lats = zc.map((p) => p[1]);
   const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2, mLat = 111320, mLon = 111320 * Math.cos(lat0 * Math.PI / 180);

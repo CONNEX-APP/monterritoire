@@ -241,3 +241,16 @@ ul.hl-ok li::marker { content: '✓  '; color: #9BC26B; } ul.hl-ko li::marker { 
 ul.hl-ok, ul.hl-ko { margin: 4px 0 10px 4px; padding-left: 18px; font-size: 14px; line-height: 1.5; }
 button.lien { background: none; border: 0; color: #E8893A; font: inherit; font-size: 11px; text-decoration: underline; padding: 0 0 0 8px; letter-spacing: 0; }
 #st-net { cursor: pointer; }
+
+/* Forfaits */
+.forfaits { display: grid; gap: 10px; }
+.ff { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #0A0B09; }
+.ff.focus { border-color: #E8893A; box-shadow: 0 0 0 1px #E8893A inset; }
+.ff.actuel { border-color: #9BC26B; }
+.ff h3 { margin: 0; letter-spacing: .12em; font-size: 14px; color: var(--creme); }
+.ff .prix { font: 700 30px 'Barlow Condensed', sans-serif; color: #E2D29B; } .ff .prix span { font-size: 15px; color: #9a9a8a; }
+.ff ul { margin: 6px 0 10px; padding-left: 20px; font-size: 13.5px; line-height: 1.45; }
+.ff li.ok::marker { content: '✓  '; color: #9BC26B; } .ff li.ko { color: #7d7d70; } .ff li.ko::marker { content: '🔒 '; }
+.ff .btn { width: 100%; } .ok-txt { color: #9BC26B; font-weight: 700; }
+.choix.verrou { opacity: .55; position: relative; } .choix.verrou::after { content: '🔒'; position: absolute; top: 6px; right: 8px; font-size: 12px; }
+#inv-txt { width: 100%; font-size: 13px; }

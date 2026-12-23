@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.6.0-essai';
+const APP_VERSION = '0.7.0-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -1068,7 +1068,7 @@ function ficheZone(z, lot) {
 }
 const txtEsp = (l) => (l || []).map((k) => (ESPECES[k] || { nom: k }).nom).join(' · ');
 function ficheTerr(z) {
-  const act = [['ANALYSER (ORIGNAL)', () => analyserTerritoire(z)]];
+  const act = [[(aAnalyse() ? '' : '🔒 ') + 'ANALYSER (ORIGNAL)', () => analyserTerritoire(z)]];
   if (store.get('analyse.' + z.id)) act.push(['DERNIÈRE ANALYSE', () => afficherAnalyse(store.get('analyse.' + z.id)), 'ghost']);
   if (peutModifier()) act.push(['MODIFIER', () => formTerr(z), 'ghost']);
   fiche('<h3><span class="h-ic">' + ICO.terr + '</span>' + esc(z.nom || 'Territoire de chasse') + '</h3><p class="muted small">Territoire de chasse · ' + fmtHa(areaM2(ferme(z.coords))) + (z.partage ? ' · <b style="color:#A8B67E">PARTAGÉ</b>' : ' · privé') + '</p>' + (z.especes && z.especes.length ? '<p class="small"><b>Espèces :</b> ' + esc(txtEsp(z.especes)) + '</p>' : '') + (z.note ? '<p>' + esc(z.note) + '</p>' : ''), act);
@@ -1158,6 +1158,7 @@ function menuAjout() {
   bind('a-zone', () => debutOutil('zone'));
   bind('a-terr', () => debutOutil('terr'));
   bind('a-route', () => { fermerSheet(); debutEnregistrement(); });
+  verrouiller('.choix', 'base', 'Ajouter des points, lignes, territoires et itinéraires');
   bind('a-ligne', () => debutOutil('ligne'));
   bind('a-trace', () => debutOutil('trace'));
   bind('a-lots', debutChoixLots);
@@ -1211,7 +1212,7 @@ function menu() {
     (owner ? '<div class="row"><button class="btn ghost" id="m-cad">RECHARGER LE CADASTRE</button>' + (nbRep || dec > 0.05 ? '<button class="btn ghost" id="m-recal0">ANNULER LE RECALAGE</button>' : '') + '</div>' : '') +
     '<div class="note">' + AVIS + ' Le GPS d\'un téléphone en forêt est précis à quelques mètres (parfois plus). Pour mieux coller au terrain : ajoute les repères d\'arpentage trouvés (AJOUTER → Repère d\'arpentage) — l\'app recale les lignes dessus.</div>' +
     '<h4>MON COMPTE</h4><p class="small">' + esc(user.email || '') + '<br>' + texteAbonnement() + '</p>' +
-    '<div class="row"><button class="btn ghost" id="m-abo">S\'ABONNER (TEST)</button><button class="btn ghost" id="m-mod">MODULES À VENIR</button></div>' +
+    '<div class="row"><button class="btn ghost" id="m-abo">MON FORFAIT · ' + esc(nomForfait().toUpperCase()) + '</button><button class="btn ghost" id="m-mod">MODULES À VENIR</button></div>' +
     (owner ? '<div class="row"><button class="btn ghost" id="m-exp">EXPORTER LES DONNÉES</button><button class="btn ghost" id="m-imp">IMPORTER</button></div>' : '') +
     '<div class="row"><button class="btn danger" id="m-out">SE DÉCONNECTER</button></div>' +
     '<p class="small muted" style="margin-top:16px">MonTerritoire · modèle d\'essai · version ' + APP_VERSION + ' · Imagerie © Gouvernement du Québec · Cadastre © Gouvernement du Québec · Fond © OpenFreeMap / OpenStreetMap</p>');
@@ -1226,7 +1227,7 @@ function menu() {
   bind('m-recal0', () => { if (confirm('Remettre les lignes à leur position du cadastre ?')) { terre.points.forEach((p) => { if (p.recaler) { p.recaler = false; p.maj = nowIso(); } }); saveTerre(); menu(); } });
   bind('m-exp', () => telechargerFichier('terre.json', JSON.stringify(terre, null, 1)));
   bind('m-imp', importer);
-  bind('m-abo', () => sheet('<h2>ABONNEMENT</h2><p>' + texteAbonnement() + '</p><div class="note">Modèle d\'essai : le paiement est en <b>mode test</b>. Aucune carte n\'est demandée et aucun montant n\'est prélevé. Le paiement réel (20 $/an après 10 jours gratuits) sera branché avant le lancement.</div><div class="row"><button class="btn ghost" id="ab-x">RETOUR</button></div>'));
+  bind('m-abo', () => ecranForfaits());
   bind('m-mod', () => sheet('<h2>MODULES À VENIR</h2><p class="small muted">Offerts en option, en plus de l\'abonnement de base.</p>' +
     ['🌳 Inventaire des essences et volumes de bois', '🦌 Plan de chasse : postes, observations, récoltes', '📷 Caméras de chasse : photos sur la carte', '🪓 Travaux forestiers : coupes, plantations, entretien de chemins', '👨‍👩‍👧 Partage famille et chasseurs invités avancé'].map((t) => '<div class="item"><div class="t"><b>' + t + '</b></div></div>').join('') +
     '<div class="row"><button class="btn ghost" id="ab-x">RETOUR</button></div>'));
@@ -1423,13 +1424,18 @@ function menuTerres() {
 }
 async function menuPartage() {
   if (!owner) return;
+  if (!exiger('base', 'Partager ta terre avec tes amis')) return;
   if (!navigator.onLine) { toast('Il faut du réseau pour gérer le partage.'); return; }
   const { data: m } = await sb.from('membres').select('*').eq('terre_id', terreId).order('created_at');
   sheet('<h2>PARTAGER LA TERRE</h2><p class="small muted">Ajoute l\'adresse Gmail de la personne. Elle verra la terre en se connectant avec ce compte Google.</p>' +
     ((m || []).map((x) => '<div class="item"><span>👤</span><div class="t"><b>' + esc(x.email) + '</b><span>' + (x.role === 'editeur' ? 'Peut ajouter et modifier' : 'Lecture seulement') + '</span></div><button class="btn ghost mini" data-del="' + esc(x.email) + '">RETIRER</button></div>').join('') || '<p class="muted small">Personne pour l\'instant.</p>') +
     '<label class="f">COURRIEL GOOGLE</label><input id="p-mail" type="email" placeholder="prenom.nom@gmail.com" autocapitalize="off">' +
     '<label class="f">PERMISSION</label><select id="p-role"><option value="editeur">Peut ajouter et modifier (points, zones, lignes)</option><option value="lecteur">Lecture seulement</option></select>' +
-    '<div class="row"><button class="btn" id="p-add">INVITER</button><button class="btn ghost" id="p-x">FERMER</button></div>');
+    '<div class="row"><button class="btn" id="p-add">INVITER</button><button class="btn ghost" id="p-x">FERMER</button></div>' +
+    '<h4>OU PAR UN LIEN</h4><p class="small muted">Idéal pour tes amis qui n\'ont pas l\'app : ils l\'installent gratuitement et ont accès à ta terre, tes territoires et tes itinéraires guidés.</p>' +
+    '<div class="row"><button class="btn" id="p-lien">LIEN · LECTURE ET GUIDAGE</button><button class="btn ghost" id="p-lien2">LIEN · PEUT MODIFIER</button></div>');
+  bind('p-lien', () => lienInvitation('lecteur'));
+  bind('p-lien2', () => lienInvitation('editeur'));
   bind('p-x', fermerSheet);
   bind('p-add', async () => {
     const email = $('p-mail').value.trim().toLowerCase();
@@ -1443,6 +1449,7 @@ async function menuPartage() {
     await sb.from('membres').delete().eq('terre_id', terreId).eq('email', b.dataset.del); menuPartage(); }; });
 }
 function texteAbonnement() {
+  if (typeof nomForfait === 'function') return 'Forfait : <b>' + esc(nomForfait()) + '</b>' + (aBase() ? '' : ' · Base ' + PRIX.base + ' $/an, Analyse de chasse +' + PRIX.analyse + ' $/an');
   if (!abonnement) return 'Essai gratuit de 10 jours, ensuite 20 $/an.';
   const fin = new Date(abonnement.fin_essai), j = Math.ceil((fin - Date.now()) / 86400000);
   const d = fin.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -1452,6 +1459,7 @@ function texteAbonnement() {
 
 /* ---------- Choix des lots ---------- */
 function debutChoixLots() {
+  if (!exiger('base', 'Choisir les lots de ta terre')) return;
   fermerSheet(); fermerFiche();
   if (!owner) { toast('Seul le propriétaire de la terre choisit les lots.'); return; }
   pickLots = true; lotsOn = true; renderData(); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num'], true); setLayerVis(['coins', 'coins-c'], false);
@@ -1797,7 +1805,9 @@ async function boot() {
   if (!session) { ecranConnexion(); return; }
   user = session.user; store.set('dernierUser', { id: user.id, email: user.email }); $('login').hidden = true;
   sb.auth.onAuthStateChange((ev, ses) => { if (ev === 'SIGNED_OUT') location.reload(); if (ses) user = ses.user; });
+  const invTerre = await accepterInvitationEnAttente();
   await chargerMesTerres();
+  if (invTerre) store.set('terreActive', invTerre);
   terreId = store.get('terreActive');
   if (!mesTerres.some((t) => t.id === terreId)) terreId = mesTerres.length ? mesTerres[0].id : null;
   if (!terreId) {
