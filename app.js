@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.3.1-essai';
+const APP_VERSION = '0.3.2-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -108,13 +108,13 @@ function menuTypePoint(cur, cb) {
     Object.entries(POINTS).filter(([, t]) => t.g === g).map(([k, t]) => '<button class="ptc' + (k === cur ? ' sel' : '') + '" data-k="' + k + '">' + t.i + '<span>' + esc(t.nom) + '</span></button>').join('') + '</div>').join(''));
   $('sheet').querySelectorAll('.ptc').forEach((b) => { b.onclick = () => { fermerSheet(); cb(b.dataset.k); }; });
 }
-const LIGNES = {
-  ruisseau: { nom: 'Ruisseau', c: '#4FA3D9', w: 3 },
-  chemin: { nom: 'Chemin', c: '#E2CD98', w: 5 },
-  sentier: { nom: 'Sentier', c: '#FF7A2E', w: 3, d: [2, 1.5] },
-  ruban: { nom: 'Ligne marquée au ruban', c: '#FF4FA3', w: 3, d: [1, 1] },
-  cloture: { nom: 'Clôture', c: '#D0D0D0', w: 2, d: [3, 1] },
-  autre: { nom: 'Autre', c: '#B0B0B0', w: 2 },
+const LIGNES = { // couleurs bien distinctes des lignes de lots (or) et des territoires (orange)
+  ruisseau: { nom: 'Ruisseau', c: '#38B6FF', w: 3.5 },
+  chemin: { nom: 'Chemin', c: '#FFFFFF', w: 4.5 },
+  sentier: { nom: 'Sentier', c: '#C77DFF', w: 3.5, d: [2, 1.2] },
+  ruban: { nom: 'Ligne marquée au ruban', c: '#FF3DA5', w: 3.5, d: [1, 1] },
+  cloture: { nom: 'Clôture', c: '#BDBDBD', w: 2.5, d: [3, 1] },
+  autre: { nom: 'Autre', c: '#4FE3B5', w: 3 },
 };
 
 /* ---------- Outils ---------- */
