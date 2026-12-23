@@ -350,7 +350,8 @@ function imageChaleur(S, dedans, G) {
 
 /* ---------- 6. Affichage ---------- */
 function afficherAnalyse(res) {
-  ANA.actif = res; ajouterCouchesAnalyse();
+  if (!AFF.analyse) { AFF.analyse = true; localStorage.setItem('mt.aff', JSON.stringify(AFF)); }
+  ANA.actif = res; ajouterCouchesAnalyse(); appliquerAffichage();
   const [w, s, e, n] = res.bbox; map.fitBounds([[w, s], [e, n]], { padding: 40, maxZoom: 16 });
   const v = res.vent;
   fiche('<h3><span class="h-ic">' + ICO.terr + '</span>ANALYSE ORIGNAL · ' + esc(res.nom) + '</h3>' +

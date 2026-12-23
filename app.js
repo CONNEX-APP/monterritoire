@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.4.3-essai';
+const APP_VERSION = '0.5.0-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -198,6 +198,9 @@ let abonnement = null;
 let fond = (() => { try { return JSON.parse(localStorage.getItem('mt.fond')) || 'sat'; } catch (e) { return 'sat'; } })();
 if (!['sat', 'otm', 'nuit', 'dark', 'positron', 'liberty'].includes(fond)) fond = 'sat';
 let owner = false, satOn = true, lotsOn = true, essOn = true, follow = false;
+const AFF_DEF = { lots: true, voisins: true, baux: true, ess: true, gouv: false, terr: true, partages: true, points: true, lignes: true, analyse: true };
+let AFF = Object.assign({}, AFF_DEF, JSON.parse(localStorage.getItem('mt.aff') || '{}'));
+lotsOn = AFF.lots; essOn = AFF.ess;
 let suivi = null;         // { ri, dir } : ligne suivie
 let outil = null;         // dessin en cours
 let pickLots = false;     // mode choix des lots
@@ -429,9 +432,9 @@ function dataEtiq() {
 const estTerr = (z) => z.essence === 'territoire';
 let partages = [];
 function dataTerr() {
-  const mes = terre.zones.filter(estTerr).map((z) => ({ type: 'Feature', properties: { id: z.id, nom: z.nom || 'Territoire de chasse', autre: false }, geometry: { type: 'Polygon', coordinates: [ferme(z.coords)] } }));
+  const mes = (AFF.terr ? terre.zones.filter(estTerr) : []).map((z) => ({ type: 'Feature', properties: { id: z.id, nom: z.nom || 'Territoire de chasse', autre: false }, geometry: { type: 'Polygon', coordinates: [ferme(z.coords)] } }));
   const ids = new Set(terre.zones.map((z) => z.id));
-  const aut = partages.filter((p) => !ids.has(p.id)).map((p) => ({ type: 'Feature', properties: { id: p.id, nom: p.nom || 'Territoire partagé', autre: true }, geometry: { type: 'Polygon', coordinates: [ferme(p.geom)] } }));
+  const aut = (AFF.partages ? partages : []).filter((p) => !ids.has(p.id)).map((p) => ({ type: 'Feature', properties: { id: p.id, nom: p.nom || 'Territoire partagé', autre: true }, geometry: { type: 'Polygon', coordinates: [ferme(p.geom)] } }));
   return fc(mes.concat(aut));
 }
 function dataEss() {
@@ -451,6 +454,7 @@ function buildStyle() {
     coins: { type: 'geojson', data: dataCoins() },
     ess: { type: 'geojson', data: dataEss() },
     terr: { type: 'geojson', data: dataTerr() },
+    gouv: { type: 'geojson', data: dataGouv() },
     etiq: { type: 'geojson', data: dataEtiq() },
     lignes: { type: 'geojson', data: dataLignes() },
     cible: { type: 'geojson', data: fc([]) },
@@ -489,6 +493,9 @@ function buildStyle() {
   layers.push(
     { id: 'ess-fill', type: 'fill', source: 'ess', layout: vis(essOn), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.32 } },
     { id: 'ess-ligne', type: 'line', source: 'ess', layout: vis(essOn), paint: { 'line-color': ['get', 'c'], 'line-width': 1.6 } },
+    { id: 'gouv-fill', type: 'fill', source: 'gouv', layout: vis(AFF.gouv), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.38 } },
+    { id: 'gouv-ligne', type: 'line', source: 'gouv', layout: vis(AFF.gouv), paint: { 'line-color': ['get', 'c'], 'line-width': 1.2, 'line-opacity': 0.9 } },
+    { id: 'gouv-nom', type: 'symbol', source: 'gouv', minzoom: 15, layout: Object.assign(vis(AFF.gouv), { 'text-field': ['get', 't'], 'text-font': [FONT], 'text-size': 10 }), paint: { 'text-color': '#F2EBC8', 'text-halo-color': '#000', 'text-halo-width': 1.4 } },
     { id: 'terr-fill', type: 'fill', source: 'terr', paint: { 'fill-color': ['case', ['get', 'autre'], '#A8B67E', '#E8893A'], 'fill-opacity': 0.08 } },
     { id: 'terr-ligne', type: 'line', source: 'terr', paint: { 'line-color': ['case', ['get', 'autre'], '#A8B67E', '#E8893A'], 'line-width': 2.6, 'line-dasharray': [3, 2] } },
     { id: 'terr-nom', type: 'symbol', source: 'terr', minzoom: 12, layout: { 'text-field': ['upcase', ['get', 'nom']], 'text-font': [FONT], 'text-size': 11, 'text-letter-spacing': 0.1, 'symbol-placement': 'line', 'text-offset': [0, -0.8] },
@@ -552,14 +559,97 @@ function renderData() {
   map.getSource('coins').setData(dataCoins());
   map.getSource('ess').setData(dataEss());
   if (map.getSource('terr')) map.getSource('terr').setData(dataTerr());
+  if (map.getSource('gouv')) map.getSource('gouv').setData(dataGouv());
+  appliquerAffichage();
   map.getSource('lignes').setData(dataLignes());
   map.getSource('etiq').setData(dataEtiq());
   renderMarkers();
 }
+/* ---------- Affichage (couches à cocher) ---------- */
+const COUCHES_AFF = {
+  lots: ['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num', 'coins', 'coins-c'],
+  voisins: ['voisins-fill', 'voisins-halo', 'voisins-ligne'],
+  baux: ['baux'], ess: ['ess-fill', 'ess-ligne', 'ess-nom'], gouv: ['gouv-fill', 'gouv-ligne', 'gouv-nom'],
+  lignes: ['lignes-halo'].concat(Object.keys(LIGNES).map((k) => 'ligne-' + k)),
+  analyse: ['ana-img', 'ana-tr', 'ana-pts', 'ana-pts-t', 'ana-sel', 'ana-sel-f', 'ana-sel-d', 'ana-sel-dt'],
+};
+function appliquerAffichage() {
+  if (!map) return;
+  Object.entries(COUCHES_AFF).forEach(([k, ls]) => setLayerVis(ls.filter((l) => map.getLayer(l)), !!AFF[k]));
+  if (pickLots) setLayerVis(COUCHES_AFF.lots.filter((l) => !/coins/.test(l)), true);
+}
+function menuAffichage() {
+  const L = [
+    ['lots', 'Lignes de lots et coins', ICO.lots], ['voisins', 'Terres voisines', ICO.lots], ['baux', 'Baux (terres publiques)', ICO.bail],
+    ['terr', 'Mes territoires de chasse', ICO.terr], ['partages', 'Territoires partagés par d\'autres', ICO.terr],
+    ['points', 'Points (caches, salines…)', ICO.point], ['lignes', 'Chemins, sentiers, ruisseaux tracés', ICO.ligne],
+    ['ess', 'Mes zones d\'essences', ICO.arbre], ['gouv', 'Peuplements forestiers du gouvernement', ICO.arbre], ['analyse', 'Analyse de chasse (zones chaudes)', ICO.terr]];
+  sheet('<h2>AFFICHAGE</h2><p class="muted small">Coche ce que tu veux voir sur la carte.</p><div class="aff-liste">' +
+    L.map(([k, t, i]) => '<label class="aff"><span class="ic">' + i + '</span><span class="t">' + esc(t) + (k === 'gouv' ? '<em>Carte écoforestière du MRNF. <b style="color:#2E7D4F">■</b> résineux <b style="color:#7FA650">■</b> mélangé <b style="color:#C9D84A">■</b> feuillus <b style="color:#E8893A">■</b> coupe ou brûlis de moins de 20 ans <b style="color:#6FB0E0">■</b> plantation. Zoome sur ton secteur; touche un peuplement pour le détail.</em>' : '') + '</span><input type="checkbox" data-k="' + k + '"' + (AFF[k] ? ' checked' : '') + '></label>').join('') + '</div>');
+  $('sheet').querySelectorAll('input[data-k]').forEach((c) => { c.onchange = () => {
+    AFF[c.dataset.k] = c.checked; localStorage.setItem('mt.aff', JSON.stringify(AFF)); lotsOn = AFF.lots; essOn = AFF.ess;
+    if (c.dataset.k === 'gouv' && c.checked) { if (map.getZoom() < 13) toast('Zoome sur ton secteur pour voir les peuplements.'); chargerGouv(); }
+    renderData();
+  }; });
+}
+
+/* ---------- Aller à ---------- */
+function menuAllerA() {
+  const terrs = terre.zones.filter(estTerr);
+  sheet('<h2>ALLER À</h2>' +
+    '<div class="item" data-x="gps"><span class="ic">' + ICO.repere + '</span><div class="t"><b>Ma position (GPS)</b><span>' + (follow ? 'Suivi actif · toucher pour arrêter' : 'La carte me suit') + '</span></div></div>' +
+    '<div class="item" data-x="terre"><span class="ic">' + ICO.lots + '</span><div class="t"><b>' + esc(terre.nom || 'Ma terre') + '</b><span>Voir toute la terre</span></div></div>' +
+    terrs.map((z) => '<div class="item" data-z="' + z.id + '"><span class="ic">' + ICO.terr + '</span><div class="t"><b>' + esc(z.nom || 'Territoire de chasse') + '</b><span>Territoire de chasse · ' + fmtHa(areaM2(ferme(z.coords))) + '</span></div></div>').join('') +
+    (typeof ANA !== 'undefined' && ANA.actif ? '<div class="item" data-x="ana"><span class="ic">' + ICO.terr + '</span><div class="t"><b>Analyse en cours</b><span>' + esc(ANA.actif.nom) + '</span></div></div>' : ''));
+  $('sheet').querySelectorAll('.item').forEach((it) => { it.onclick = () => {
+    fermerSheet(); const d = it.dataset;
+    if (d.x === 'gps') { follow = !follow; $('b-aller').classList.toggle('on', follow); startGps(); if (follow && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 16.5) }); else if (follow) toast('Recherche du GPS…'); }
+    if (d.x === 'terre') fitZone();
+    if (d.x === 'ana') afficherAnalyse(ANA.actif);
+    if (d.z) { const z = terre.zones.find((x) => x.id === d.z); if (z) { zoomSur(z.coords); ficheTerr(z); } }
+  }; });
+}
+
+/* ---------- Peuplements du gouvernement (carte écoforestière, par le relais ecofor) ---------- */
+const GOUV = { cases: {}, feats: new Map() };
+const ESS_CODES = { SB: 'sapin', EN: 'épinette noire', EB: 'épinette blanche', ER: 'érable rouge', ES: 'érable à sucre', BB: 'bouleau blanc', BJ: 'bouleau jaune', PE: 'peupliers', PT: 'peuplier faux-tremble', FI: 'feuillus intolérants', FT: 'feuillus tolérants', FX: 'feuillus', RX: 'résineux', PB: 'pin blanc', PG: 'pin gris', PR: 'pin rouge', TO: 'thuya (cèdre)', PU: 'pruche', ML: 'mélèze', EP: 'épinettes', CH: 'chêne', FR: 'frêne', OR: 'orme', HG: 'feuillus humides' };
+const ORIG_TXT = { CT: 'coupe totale', CPR: 'coupe avec protection de la régénération', CPRS: 'coupe avec protection de la régénération et des sols', BR: 'brûlis', FR: 'friche', P: 'plantation', CHT: 'chablis total', ES: 'épidémie sévère' };
+function couleurGouv(p) {
+  const an = +p.an_origine || 0;
+  if (p.origine && /^(CT|CPR|CPRS|CRS|BR|CHT|ES)/.test(p.origine) && an && new Date().getFullYear() - an <= 20) return '#E8893A';
+  if (p.origine === 'P') return '#6FB0E0'; if (p.origine === 'FR') return '#D4B483';
+  return ({ F: '#C9D84A', M: '#7FA650', R: '#2E7D4F' })[p.type_couv] || null;
+}
+function dataGouv() {
+  if (!AFF.gouv) return fc([]);
+  return fc([...GOUV.feats.values()].map((f) => { const c = couleurGouv(f.properties); return c ? { type: 'Feature', properties: Object.assign({}, f.properties, { c, t: (f.properties.gr_ess || f.properties.origine || '') + (f.properties.cl_age ? ' ' + f.properties.cl_age : '') }), geometry: f.geometry } : null; }).filter(Boolean));
+}
+async function chargerGouv() {
+  if (!AFF.gouv || !map || map.getZoom() < 13 || !navigator.onLine) return;
+  const b = map.getBounds(), P = 0.04, Q = 0.03, cases = [];
+  for (let x = Math.floor(b.getWest() / P); x <= Math.floor(b.getEast() / P); x++) for (let y = Math.floor(b.getSouth() / Q); y <= Math.floor(b.getNorth() / Q); y++) if (!GOUV.cases[x + ',' + y]) cases.push([x, y]);
+  if (cases.length > 12) return;
+  await Promise.all(cases.map(async ([x, y]) => {
+    GOUV.cases[x + ',' + y] = 1;
+    try {
+      const { data } = await sb.functions.invoke('ecofor', { body: { bbox: [x * P, y * Q, (x + 1) * P, (y + 1) * Q] } });
+      (data && data.peuplements ? data.peuplements.features : []).forEach((f) => { const k = JSON.stringify(f.geometry.coordinates[0] && f.geometry.coordinates[0][0]) + (f.properties.gr_ess || '') + (f.properties.cl_age || ''); GOUV.feats.set(k, f); });
+    } catch (e) { delete GOUV.cases[x + ',' + y]; }
+  }));
+  if (map.getSource('gouv')) map.getSource('gouv').setData(dataGouv());
+}
+function ficheGouv(p) {
+  const ess = (p.gr_ess || '').match(/.{1,2}/g) || [], age = p.cl_age || '';
+  const txtAge = /^\d+$/.test(age) ? 'environ ' + age + ' ans' : age.startsWith('J') ? 'jeune, âges mélangés' : age.startsWith('V') ? 'vieux, âges mélangés' : '—';
+  fiche('<h3><span class="h-ic">' + ICO.arbre + '</span>Peuplement (gouv.)</h3>' +
+    '<p class="small"><b>Type :</b> ' + ({ F: 'feuillus', M: 'mélangé', R: 'résineux' }[p.type_couv] || '—') + '<br><b>Essences :</b> ' + (ess.length ? ess.map((c) => ESS_CODES[c] || c).join(', ') : '—') + '<br><b>Âge :</b> ' + txtAge +
+    (p.origine ? '<br><b>Origine :</b> ' + (ORIG_TXT[p.origine] || p.origine) + (p.an_origine ? ' (' + p.an_origine + ')' : '') : '') + (p.perturb ? '<br><b>Perturbation :</b> ' + p.perturb + (p.an_perturb ? ' (' + p.an_perturb + ')' : '') : '') + '</p>' +
+    '<p class="small muted">Carte écoforestière du MRNF (CC-BY 4.0). Peut ne pas montrer les coupes très récentes.</p>', []);
+}
 function renderMarkers() {
   markers.forEach((m) => m.remove()); markers = [];
   terre.points.forEach((p) => {
-    if (!visible(p)) return;
+    if (!visible(p) || !AFF.points) return;
     const t = POINTS[p.type] || POINTS.autre;
     const el = document.createElement('div'); el.className = 'pin' + (p.vis === 'moi' ? ' moi' : ''); el.innerHTML = t.i;
     el.addEventListener('click', (e) => { e.stopPropagation(); if (!$('ligne').hidden) { const t = POINTS[p.type] || POINTS.autre; allerVersPoint(p.coord, p.nom || t.nom, t.nom); return; } fichePoint(p); });
@@ -578,7 +668,8 @@ function initMap() {
     attributionControl: { compact: true }, maxZoom: 20, dragRotate: false, pitchWithRotate: false });
   map.touchZoomRotate.disableRotation();
   map.on('click', onMapClick);
-  map.on('dragstart', () => { if (follow) { follow = false; $('b-loc').classList.remove('on'); } });
+  map.on('dragstart', () => { if (follow) { follow = false; $('b-aller').classList.remove('on'); } });
+  map.on('moveend', () => { if (AFF.gouv) chargerGouv(); });
   map.on('styledata', () => { if (map.isStyleLoaded()) renderMarkers(); });
   map.once('load', renderMarkers);
 }
@@ -596,6 +687,8 @@ function onMapClick(e) {
   const lot = map.queryRenderedFeatures(e.point, { layers: ['lots-fill'] })[0] || lotAt(ll);
   if (ez) { const z = terre.zones.find((x) => x.id === ez.properties.id); if (z) return ficheZone(z, lot); }
   if (lot) return ficheLot(lot.properties ? lot.properties.lot : lot.lot, ll);
+  const gv = AFF.gouv && map.getLayer('gouv-fill') ? map.queryRenderedFeatures(e.point, { layers: ['gouv-fill'] })[0] : null;
+  if (gv) return ficheGouv(gv.properties);
   fermerFiche(); identifierBail(e.point, ll);
 }
 function lotAt(ll) {
@@ -1623,7 +1716,7 @@ const FONDS = {
   positron: { nom: 'CLAIR', titre: 'Clair (OpenFreeMap Positron)', d: 'Carte gris pâle épurée, très lisible au soleil.' },
   liberty: { nom: 'RUES', titre: 'Routière (OpenFreeMap Liberty)', d: 'Carte routière en couleurs avec bâtiments et numéros de routes.' },
 };
-function majBoutonFond() { const b = $('b-sat'); if (!b) return; b.querySelector('span').textContent = FONDS[fond].nom; b.classList.add('on'); }
+function majBoutonFond() { const b = $('b-sat'); if (b) b.title = 'Carte : ' + FONDS[fond].nom; }
 async function changerFond(f) {
   const avant = fond;
   if (STYLES_OFM[f] && !(await chargerStyleOfm(f))) { toast('Cette carte demande du réseau la première fois.'); return; }
@@ -1716,18 +1809,13 @@ async function boot() {
 
   $('logo').onclick = menuTerres;
   $('b-sat').onclick = menuFond; majBoutonFond();
-  $('b-lots').onclick = () => { lotsOn = !lotsOn; $('b-lots').classList.toggle('on', lotsOn); setLayerVis(['lots-fill', 'lots-halo', 'lots-ligne', 'lots-num', 'coins', 'coins-c', 'voisins-fill', 'voisins-halo', 'voisins-ligne', 'baux'], lotsOn); };
-  $('b-ess').onclick = () => { essOn = !essOn; $('b-ess').classList.toggle('on', essOn); setLayerVis(['ess-fill', 'ess-ligne', 'ess-nom'], essOn); };
-  $('b-zone').onclick = fitZone;
+  $('b-aff').onclick = menuAffichage;
+  $('b-aller').onclick = menuAllerA;
   $('b-cherche').onclick = () => rechercher();
   $('b-zin').onclick = () => map.zoomIn(); $('b-zout').onclick = () => map.zoomOut();
   map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
   map.once('idle', () => { const at = document.querySelector('.maplibregl-ctrl-attrib'); if (at) at.classList.remove('maplibregl-compact-show'); });
   majHud(); setInterval(majHud, 20000);
-  $('b-loc').onclick = () => {
-    follow = !follow; $('b-loc').classList.toggle('on', follow); startGps();
-    if (follow && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 16.5) }); else if (follow) toast('Recherche du GPS…');
-  };
   $('ln-compass').onclick = enableCompass;
   $('ln-follow').onclick = menuAllerVers;
   $('ln-close').onclick = () => { if (suivi || ptCible) { resetCible(); majLigne(); } else fermerLigne(); };
