@@ -167,3 +167,23 @@ textarea { min-height: 70px; resize: vertical; }
 .h-ic { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; margin-right: 6px; color: var(--orange); }
 #fiche h3 .ico { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; color: var(--creme); }
 .fond-it.sel b { color: var(--creme); } .fond-it.sel { background: rgba(226,210,155,.06); }
+
+label.chk{display:flex;gap:10px;align-items:flex-start;margin:14px 0 6px;font-size:14px;line-height:1.35;color:var(--creme)}
+label.chk input{width:22px;height:22px;flex:0 0 22px;margin:0;accent-color:#E8893A}
+
+/* Icônes de points (dessinées avec Gemini) */
+.pt-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pin { width: 40px; height: 40px; }
+.pin .pt-img { width: 30px; height: 30px; }
+.item .ic .pt-img, .h-ic .pt-img { width: 22px; height: 22px; }
+.ptgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; }
+.ptc { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: #0A0B09; color: var(--txt); font: 600 12px/1.2 'Barlow Semi Condensed', sans-serif; text-align: center; }
+.ptc .pt-img, .ptc svg { width: 46px; height: 46px; color: var(--creme); }
+.ptc.sel, .ptc:active { border-color: var(--orange); background: rgba(232,137,58,.12); }
+.ptchoix { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #0A0B09; color: var(--txt); font: 600 15px 'Barlow', sans-serif; text-align: left; }
+.ptchoix .pt-img, .ptchoix svg { width: 40px; height: 40px; flex: none; color: var(--creme); }
+.ptchoix span { flex: 1; } .ptchoix em { font-style: normal; font-size: 11px; letter-spacing: .1em; color: var(--orange); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: #0A0B09; color: var(--txt); font: 600 13px 'Barlow Semi Condensed', sans-serif; }
+.chip .pt-img { width: 20px; height: 20px; }
+.chip.on { border-color: var(--orange); background: rgba(232,137,58,.18); color: #F7D9B5; }
