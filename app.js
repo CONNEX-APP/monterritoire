@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.2.6-essai';
+const APP_VERSION = '0.2.7-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -84,7 +84,7 @@ const LIGNES = {
 /* ---------- Outils ---------- */
 const $ = (id) => document.getElementById(id);
 // clés par terre (cadastre, données, file d'envoi) : 'mt.<terre>.<clé>'
-const PAR_TERRE = ['terre', 'cadastre', 'baux', 'dirty', 'envoye', 'metaEnvoye', 'horsLigne', 'tileTemplate'];
+const PAR_TERRE = ['terre', 'cadastre', 'baux', 'dirty', 'envoye', 'metaEnvoye', 'horsLigne', 'tileTemplate', 'depart'];
 const K = (k) => 'mt.' + (PAR_TERRE.includes(k) && terreId ? terreId + '.' : '') + k;
 const store = {
   get: (k, d = null) => { try { const v = localStorage.getItem(K(k)); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -589,7 +589,7 @@ async function keepAwake(on) {
 }
 
 /* ---------- Trouver la ligne ---------- */
-let cibleBearing = null, derniereD = null;
+let cibleBearing = null, derniereD = null, ptCible = null;
 function plusProche(P) {
   let best = null;
   rings.forEach((r, ri) => {
@@ -606,13 +606,18 @@ function prochSurRing(P, ri) {
   return best;
 }
 function ouvrirLigne() {
-  if (!cadastre) { toast('Les lignes de lots ne sont pas encore chargées : MENU → Télécharger.'); return; }
+  if (!cadastre && !terre.points.length) { toast('Les lignes de lots ne sont pas encore chargées : MENU → Télécharger.'); return; }
   fermerFiche(); fermerSheet();
   $('ligne').hidden = false; startGps(); keepAwake(true);
   if (!enableCompass.on && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') enableCompass();
   majLigne();
 }
-function fermerLigne() { $('ligne').hidden = true; suivi = null; $('ln-follow').textContent = 'SUIVRE LA LIGNE'; $('ln-follow').classList.remove('on'); $('ln-suivi').hidden = true; setCible([]); keepAwake(false); }
+function resetCible() {
+  suivi = null; ptCible = null;
+  $('ln-follow').textContent = 'ALLER VERS…'; $('ln-follow').classList.remove('on'); $('ln-follow').onclick = menuAllerVers;
+  $('ln-close').textContent = 'FERMER'; $('ln-suivi').hidden = true;
+}
+function fermerLigne() { $('ligne').hidden = true; resetCible(); setCible([]); keepAwake(false); }
 function setCible(f) { if (map && map.getSource('cible')) map.getSource('cible').setData(fc(f)); }
 function ancreLot(P) { // dans quel lot suis-je ?
   const feats = lotFeatures(true);
@@ -622,6 +627,8 @@ function ancreLot(P) { // dans quel lot suis-je ?
 function majLigne() {
   $('ln-acc').textContent = acc ? '±' + acc.toFixed(acc < 10 ? 1 : 0).replace('.', ',') + ' m' : '—';
   if (!pos) { $('ln-dir').textContent = 'Recherche du GPS…'; return; }
+  if (ptCible) { majPoint(); return; }
+  $('ln-cap-l').textContent = 'CAP DE LA LIGNE'; $('ln-coin-l').textContent = 'PROCHAIN COIN';
   if (!rings.length) { $('ln-dir').textContent = 'Aucune ligne de lot chargée.'; return; }
   const P = toXY(pos);
   const best = suivi ? prochSurRing(P, suivi.ri) : plusProche(P);
@@ -668,6 +675,49 @@ function majLigne() {
   suivi && (suivi.segB = segB);
   majFleche();
 }
+function majPoint() {
+  const ll = ptCible.ll, d = dist(pos, ll);
+  cibleBearing = bearing(pos, ll); derniereD = d;
+  $('ln-cap-l').textContent = 'CAP À SUIVRE'; $('ln-coin-l').textContent = 'À PIED';
+  $('ln-dist').textContent = fmtM(d);
+  const arrive = d < Math.max(5, (acc || 5) * 0.8);
+  $('ln-dir').textContent = (arrive ? 'Tu es rendu · ' : 'Vers : ') + ptCible.nom + (arrive ? '' : ' · ' + dirLong(cibleBearing));
+  const side = $('ln-side'); side.textContent = arrive ? 'ARRIVÉ' : 'CIBLE · ' + (ptCible.type || 'point').toUpperCase(); side.className = 'side ' + (arrive ? 'in' : '');
+  $('ln-cap').textContent = fmtCap(cibleBearing);
+  const min = Math.round(d / 1.1 / 60); // ~4 km/h en forêt
+  $('ln-coin').textContent = min < 1 ? '< 1 min' : min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0');
+  setCible([{ type: 'Feature', properties: { k: 'pied' }, geometry: { type: 'LineString', coordinates: [pos, ll] } }]);
+  majFleche();
+}
+function allerVersPoint(ll, nom, type) {
+  fermerFiche(); fermerSheet();
+  resetCible(); ptCible = { ll, nom, type };
+  $('ligne').hidden = false; startGps(); keepAwake(true);
+  if (!enableCompass.on && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') enableCompass();
+  $('ln-follow').textContent = 'CHANGER DE CIBLE'; $('ln-follow').classList.add('on'); $('ln-close').textContent = 'ARRÊTER';
+  majLigne();
+}
+function menuAllerVers() {
+  depart = store.get('depart');
+  const pts = terre.points.filter(visible).map((p) => ({ p, d: pos ? dist(pos, p.coord) : 0 })).sort((a, b) => a.d - b.d);
+  const items = pts.map(({ p, d }) => { const t = POINTS[p.type] || POINTS.autre;
+    return '<div class="item" data-p="' + p.id + '"><span class="ic">' + t.i + '</span><div class="t"><b>' + esc(p.nom || t.nom) + '</b><span>' + esc(t.nom) + (pos ? ' · ' + fmtM(d) + ' ' + dirLong(bearing(pos, p.coord)) : '') + '</span></div></div>'; }).join('');
+  sheet('<h2>ALLER VERS</h2>' +
+    (rings.length ? '<div class="item" data-x="ligne"><span class="ic">' + ICO.lots + '</span><div class="t"><b>Ligne de ma terre</b><span>La plus proche · la flèche suit ensuite la ligne</span></div></div>' : '') +
+    (pos ? '<div class="item" data-x="depart"><span class="ic">' + ICO.point + '</span><div class="t"><b>Point de départ (ici, maintenant)</b><span>Garde ta position pour revenir ici plus tard</span></div></div>' : '') +
+    (depart ? '<div class="item" data-x="retour"><span class="ic">' + ICO.point + '</span><div class="t"><b>Retour au point de départ</b><span>Gardé à ' + depart.h + (pos ? ' · ' + fmtM(dist(pos, depart.ll)) : '') + '</span></div></div>' : '') +
+    '<h4>POINTS</h4>' + (items || '<p class="muted small">Aucun point. Utilise MARQUER pour ajouter tes caches, salines, caméras…</p>'));
+  $('sheet').querySelectorAll('.item').forEach((it) => {
+    it.onclick = () => {
+      const d = it.dataset; fermerSheet();
+      if (d.x === 'ligne') { resetCible(); toggleSuivi(); return; }
+      if (d.x === 'depart') { depart = { ll: pos.slice(), h: new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) }; store.set('depart', depart); toast('Point de départ gardé. ALLER VERS → Retour pour revenir.'); return; }
+      if (d.x === 'retour') { allerVersPoint(depart.ll, 'Point de départ', 'départ'); return; }
+      if (d.p) { const p = terre.points.find((x) => x.id === d.p); const t = POINTS[p.type] || POINTS.autre; allerVersPoint(p.coord, p.nom || t.nom, t.nom); }
+    };
+  });
+}
+let depart = null;
 function majFleche() {
   // en mode suivi, près de la ligne : la flèche montre le sens de la ligne; sinon elle pointe vers la ligne
   const target = suivi && suivi.segB != null && derniereD != null && derniereD < Math.max(4, (acc || 5) * 0.6) ? suivi.segB : cibleBearing;
@@ -677,7 +727,7 @@ function majFleche() {
   $('ln-n').style.transform = 'translateX(-50%) rotate(' + (heading == null ? 0 : -heading) + 'deg)';
 }
 function toggleSuivi() {
-  if (suivi) { suivi = null; $('ln-follow').textContent = 'SUIVRE LA LIGNE'; $('ln-follow').classList.remove('on'); $('ln-suivi').hidden = true; majLigne(); return; }
+  if (suivi) { resetCible(); majLigne(); return; }
   if (!pos || !rings.length) { toast('Attends d\'avoir le GPS.'); return; }
   const P = toXY(pos), best = plusProche(P), r = rings[best.ri];
   let segB = bearing(toLL(r.xy[best.i]), toLL(r.xy[best.i + 1])), dir = 1;
@@ -735,6 +785,7 @@ function ficheLigne(l) {
 }
 let navCible = null;
 function naviguerVers(ll, nom) {
+  if (typeof allerVersPoint === 'function') { allerVersPoint(ll, nom); return; }
   navCible = { ll, nom }; startGps();
   const maj = () => { if (!navCible || $('fiche').hidden) { navCible = null; return; }
     const el = $('nav-dist'); if (el && pos) el.textContent = fmtM(dist(pos, navCible.ll)) + ' · cap ' + fmtCap(bearing(pos, navCible.ll)); };
@@ -1422,8 +1473,8 @@ async function boot() {
     if (follow && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 16.5) }); else if (follow) toast('Recherche du GPS…');
   };
   $('ln-compass').onclick = enableCompass;
-  $('ln-follow').onclick = toggleSuivi;
-  $('ln-close').onclick = () => { if (suivi) { $('ln-close').textContent = 'FERMER'; $('ln-follow').onclick = toggleSuivi; toggleSuivi(); } else fermerLigne(); };
+  $('ln-follow').onclick = menuAllerVers;
+  $('ln-close').onclick = () => { if (suivi || ptCible) { resetCible(); majLigne(); } else fermerLigne(); };
   $('sheet-bg').onclick = fermerSheet;
   $('sheet').addEventListener('click', (e) => { if (e.target && e.target.id === 'ab-x') menu(); });
   document.querySelectorAll('.tab').forEach((t) => {
