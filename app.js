@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.2.4-essai';
+const APP_VERSION = '0.2.5-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -952,7 +952,7 @@ async function telecharger() {
 const AVIS = 'Le plan cadastral <b>illustre</b> les limites des lots, il ne les détermine pas : seul un arpenteur-géomètre les fixe.';
 function ecranConnexion(msg) {
   const el = $('login'); el.hidden = false;
-  el.innerHTML = '<div class="lg-box"><img src="icons/logo.png?v=2" alt=""><h1>MonTerritoire</h1>' +
+  el.innerHTML = '<div class="lg-box"><img src="icons/logo.png?v=3" alt=""><h1>MonTerritoire</h1>' +
     '<p>La carte de ta terre à bois, même sans réseau : lignes de lots, boussole « trouver la ligne », caches, salines, sentiers et peuplements, partagés avec ta famille et tes chasseurs.</p>' +
     '<p class="lg-prix"><b>10 jours gratuits</b>, ensuite 20 $/an · <span>modèle d\'essai : aucun paiement réel</span></p>' +
     (msg ? '<p class="lg-err">' + esc(msg) + '</p>' : '') +
