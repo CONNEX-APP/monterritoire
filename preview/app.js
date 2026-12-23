@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.2.3-essai';
+const APP_VERSION = '0.4.0-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -57,34 +57,70 @@ const ICO = {
   ligne: SVG('<path d="M3 15c3-5 5 3 9-2s6-2 9-4"/>'),
   trace: SVG('<path d="M8 3.5c1.8 0 2.8 1.8 2.8 4.3S9.8 11.5 8 11.5 5.2 9.9 5.2 7.4 6.2 3.5 8 3.5zM6 14h4M16 9.5c1.8 0 2.8 1.8 2.8 4.3s-1 3.7-2.8 3.7-2.8-1.6-2.8-4.1 1-3.9 2.8-3.9zM14 20h4"/>'),
   lots: SVG('<path d="M4 4h16v16H4z"/><path d="M4 11h7v9M11 4v7h9"/>'),
+  terr: SVG('<path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z" stroke-dasharray="3 2"/><path d="M12 9.5v5M9.5 12h5"/><circle cx="12" cy="12" r="3.4"/>'),
   bail: SVG('<path d="M3 20h18"/><path d="M5 20V11l7-6 7 6v9"/><path d="M10 20v-5h4v5"/>'),
 };
+const IMG = (n) => '<img class="pt-img" src="icons/pts/' + n + '.png?v=1" alt="">';
 const POINTS = {
-  cache: { nom: 'Cache à chevreuil', i: ICO.cache },
-  saline: { nom: 'Saline', i: ICO.saline },
-  camera: { nom: 'Caméra', i: ICO.camera },
-  repere: { nom: "Repère d'arpentage trouvé", i: ICO.repere },
-  ruban: { nom: 'Ruban posé', i: ICO.ruban },
-  arbre: { nom: 'Arbre marqué', i: ICO.arbre },
-  danger: { nom: 'Danger', i: ICO.danger },
-  stationnement: { nom: 'Stationnement', i: ICO.stationnement },
-  abri: { nom: 'Abri / camp', i: ICO.abri },
-  eau: { nom: 'Source / ponceau', i: ICO.eau },
-  autre: { nom: 'Autre', i: ICO.autre },
+  // Chasse
+  mirador: { nom: 'Mirador (tree stand)', i: IMG('mirador'), g: 'chasse' },
+  cache: { nom: 'Cache surélevée', i: IMG('cache'), g: 'chasse' },
+  tente: { nom: 'Cache au sol', i: IMG('tente'), g: 'chasse' },
+  saline: { nom: 'Saline', i: IMG('saline'), g: 'chasse' },
+  appat: { nom: 'Appâtage', i: IMG('appat'), g: 'chasse' },
+  camera: { nom: 'Caméra', i: IMG('camera'), g: 'chasse' },
+  tir: { nom: 'Poste de tir', i: IMG('tir'), g: 'chasse' },
+  frotture: { nom: 'Frotture', i: IMG('frotture'), g: 'signes' },
+  grattage: { nom: 'Grattage', i: IMG('grattage'), g: 'signes' },
+  pistes: { nom: 'Pistes', i: IMG('pistes'), g: 'signes' },
+  coulee: { nom: 'Coulée / passage', i: IMG('coulee'), g: 'signes' },
+  ravage: { nom: 'Ravage / couche', i: IMG('ravage'), g: 'signes' },
+  sang: { nom: 'Piste de sang', i: IMG('sang'), g: 'signes' },
+  abattage: { nom: "Site d'abattage", i: IMG('abattage'), g: 'signes' },
+  chevreuil: { nom: 'Chevreuil vu', i: IMG('chevreuil'), g: 'gibier' },
+  orignal: { nom: 'Orignal vu', i: IMG('orignal'), g: 'gibier' },
+  ours: { nom: 'Ours vu', i: IMG('ours'), g: 'gibier' },
+  dindon: { nom: 'Dindon vu', i: IMG('dindon'), g: 'gibier' },
+  // Arpentage
+  repere: { nom: "Repère d'arpentage trouvé", i: IMG('borne'), g: 'arpentage' },
+  tuyau: { nom: 'Tuyau de fer', i: IMG('tuyau'), g: 'arpentage' },
+  piquet: { nom: 'Piquet / jalon', i: IMG('piquet'), g: 'arpentage' },
+  arbre: { nom: 'Arbre marqué (griffé)', i: IMG('arbre'), g: 'arpentage' },
+  ruban: { nom: 'Ruban posé', i: IMG('ruban'), g: 'arpentage' },
+  coin: { nom: 'Coin de terrain', i: IMG('coin'), g: 'arpentage' },
+  // Terrain
+  stationnement: { nom: 'Stationnement / VTT', i: IMG('vtt'), g: 'terrain' },
+  abri: { nom: 'Camp / chalet', i: IMG('camp'), g: 'terrain' },
+  eau: { nom: 'Source / eau', i: IMG('eau'), g: 'terrain' },
+  ponceau: { nom: 'Ponceau / pont', i: IMG('ponceau'), g: 'terrain' },
+  barriere: { nom: 'Barrière', i: IMG('barriere'), g: 'terrain' },
+  danger: { nom: 'Danger', i: IMG('danger'), g: 'terrain' },
+  autre: { nom: 'Autre', i: ICO.autre, g: 'terrain' },
 };
-const LIGNES = {
-  ruisseau: { nom: 'Ruisseau', c: '#4FA3D9', w: 3 },
-  chemin: { nom: 'Chemin', c: '#E2CD98', w: 5 },
-  sentier: { nom: 'Sentier', c: '#FF7A2E', w: 3, d: [2, 1.5] },
-  ruban: { nom: 'Ligne marquée au ruban', c: '#FF4FA3', w: 3, d: [1, 1] },
-  cloture: { nom: 'Clôture', c: '#D0D0D0', w: 2, d: [3, 1] },
-  autre: { nom: 'Autre', c: '#B0B0B0', w: 2 },
+const GROUPES_PTS = { chasse: 'CHASSE', signes: 'SIGNES DE GIBIER', gibier: 'GIBIER OBSERVÉ', arpentage: 'ARPENTAGE', terrain: 'TERRAIN' };
+const ESPECES = {
+  cerf: { nom: 'Cerf de Virginie', i: IMG('chevreuil') }, orignal: { nom: 'Orignal', i: IMG('orignal') }, ours: { nom: 'Ours noir', i: IMG('ours') },
+  dindon: { nom: 'Dindon sauvage', i: IMG('dindon') }, lievre: { nom: 'Lièvre' }, gelinotte: { nom: 'Gélinotte / tétras' }, becasse: { nom: 'Bécasse' },
+  sauvagine: { nom: 'Sauvagine (canards, oies)' }, coyote: { nom: 'Coyote / renard' }, loup: { nom: 'Loup' }, autre: { nom: 'Autre' },
+};
+function menuTypePoint(cur, cb) {
+  sheet('<h2>QUEL POINT?</h2>' + Object.entries(GROUPES_PTS).map(([g, titre]) => '<h4>' + titre + '</h4><div class="ptgrid">' +
+    Object.entries(POINTS).filter(([, t]) => t.g === g).map(([k, t]) => '<button class="ptc' + (k === cur ? ' sel' : '') + '" data-k="' + k + '">' + t.i + '<span>' + esc(t.nom) + '</span></button>').join('') + '</div>').join(''));
+  $('sheet').querySelectorAll('.ptc').forEach((b) => { b.onclick = () => { fermerSheet(); cb(b.dataset.k); }; });
+}
+const LIGNES = { // couleurs bien distinctes des lignes de lots (or) et des territoires (orange)
+  ruisseau: { nom: 'Ruisseau', c: '#38B6FF', w: 3.5 },
+  chemin: { nom: 'Chemin', c: '#FFFFFF', w: 4.5 },
+  sentier: { nom: 'Sentier', c: '#C77DFF', w: 3.5, d: [2, 1.2] },
+  ruban: { nom: 'Ligne marquée au ruban', c: '#FF3DA5', w: 3.5, d: [1, 1] },
+  cloture: { nom: 'Clôture', c: '#BDBDBD', w: 2.5, d: [3, 1] },
+  autre: { nom: 'Autre', c: '#4FE3B5', w: 3 },
 };
 
 /* ---------- Outils ---------- */
 const $ = (id) => document.getElementById(id);
 // clés par terre (cadastre, données, file d'envoi) : 'mt.<terre>.<clé>'
-const PAR_TERRE = ['terre', 'cadastre', 'baux', 'dirty', 'envoye', 'metaEnvoye', 'horsLigne', 'tileTemplate'];
+const PAR_TERRE = ['terre', 'cadastre', 'baux', 'dirty', 'envoye', 'metaEnvoye', 'horsLigne', 'tileTemplate', 'depart'];
 const K = (k) => 'mt.' + (PAR_TERRE.includes(k) && terreId ? terreId + '.' : '') + k;
 const store = {
   get: (k, d = null) => { try { const v = localStorage.getItem(K(k)); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -192,6 +228,7 @@ function loadTerre() {
 function versLigne(kind, o) {
   const props = { note: o.note || '' };
   if (kind === 'point') { props.vis = o.vis || 'tous'; if (o.coin) props.coin = o.coin; props.recaler = !!o.recaler; }
+  if (kind === 'zone' && o.essence === 'territoire') { props.partage = !!o.partage; if (o.contact) props.contact = o.contact; props.especes = o.especes || []; }
   return { id: o.id, terre_id: terreId, type: kind, nom: o.nom || null,
     categorie: kind === 'zone' ? o.essence : o.type, geom: kind === 'point' ? o.coord : o.coords, props, supprime: false };
 }
@@ -199,7 +236,7 @@ function versLigne(kind, o) {
 function deLigne(r) {
   const p = r.props || {}, base = { id: r.id, nom: r.nom || '', note: p.note || '', maj: r.updated_at, auteur: r.cree_par };
   if (r.type === 'point') return ['points', Object.assign(base, { type: r.categorie, coord: r.geom, vis: p.vis || 'tous', coin: p.coin, recaler: !!p.recaler })];
-  if (r.type === 'zone') return ['zones', Object.assign(base, { essence: r.categorie, coords: r.geom })];
+  if (r.type === 'zone') return ['zones', Object.assign(base, { essence: r.categorie, coords: r.geom }, r.categorie === 'territoire' ? { partage: !!p.partage, contact: p.contact || null, especes: p.especes || [] } : {})];
   return ['lignes', Object.assign(base, { type: r.categorie, coords: r.geom })];
 }
 const KINDS = { points: 'point', zones: 'zone', lignes: 'ligne' };
@@ -363,12 +400,20 @@ function dataEtiq() {
   lotFeatures(true).forEach((x) => { const polys = x.geometry.type === 'Polygon' ? [x.geometry.coordinates] : x.geometry.coordinates;
     const big = polys.reduce((a, b) => (areaM2(b[0]) > areaM2(a[0]) ? b : a));
     f.push({ type: 'Feature', properties: { k: 'lot', t: estBail(x.properties.lot) ? 'Bail' : x.properties.voisin ? x.properties.lot + '\nvoisin' : x.properties.lot, choisi: x.properties.choisi, voisin: x.properties.voisin }, geometry: { type: 'Point', coordinates: centre(big[0]) } }); });
-  terre.zones.forEach((z) => { const e = ESSENCES[z.essence] || ESSENCES.autre;
+  terre.zones.forEach((z) => { if (estTerr(z)) return; const e = ESSENCES[z.essence] || ESSENCES.autre;
     f.push({ type: 'Feature', properties: { k: 'ess', t: z.nom || e.nom, c: e.c }, geometry: { type: 'Point', coordinates: centre(ferme(z.coords)) } }); });
   return fc(f);
 }
+const estTerr = (z) => z.essence === 'territoire';
+let partages = [];
+function dataTerr() {
+  const mes = terre.zones.filter(estTerr).map((z) => ({ type: 'Feature', properties: { id: z.id, nom: z.nom || 'Territoire de chasse', autre: false }, geometry: { type: 'Polygon', coordinates: [ferme(z.coords)] } }));
+  const ids = new Set(terre.zones.map((z) => z.id));
+  const aut = partages.filter((p) => !ids.has(p.id)).map((p) => ({ type: 'Feature', properties: { id: p.id, nom: p.nom || 'Territoire partagé', autre: true }, geometry: { type: 'Polygon', coordinates: [ferme(p.geom)] } }));
+  return fc(mes.concat(aut));
+}
 function dataEss() {
-  return fc(terre.zones.map((z) => ({ type: 'Feature', properties: { id: z.id, c: (ESSENCES[z.essence] || ESSENCES.autre).c, nom: z.nom || (ESSENCES[z.essence] || ESSENCES.autre).nom },
+  return fc(terre.zones.filter((z) => !estTerr(z)).map((z) => ({ type: 'Feature', properties: { id: z.id, c: (ESSENCES[z.essence] || ESSENCES.autre).c, nom: z.nom || (ESSENCES[z.essence] || ESSENCES.autre).nom },
     geometry: { type: 'Polygon', coordinates: [ferme(z.coords)] } })));
 }
 function dataLignes() {
@@ -383,6 +428,7 @@ function buildStyle() {
     lots: { type: 'geojson', data: dataLots() },
     coins: { type: 'geojson', data: dataCoins() },
     ess: { type: 'geojson', data: dataEss() },
+    terr: { type: 'geojson', data: dataTerr() },
     etiq: { type: 'geojson', data: dataEtiq() },
     lignes: { type: 'geojson', data: dataLignes() },
     cible: { type: 'geojson', data: fc([]) },
@@ -421,6 +467,10 @@ function buildStyle() {
   layers.push(
     { id: 'ess-fill', type: 'fill', source: 'ess', layout: vis(essOn), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.32 } },
     { id: 'ess-ligne', type: 'line', source: 'ess', layout: vis(essOn), paint: { 'line-color': ['get', 'c'], 'line-width': 1.6 } },
+    { id: 'terr-fill', type: 'fill', source: 'terr', paint: { 'fill-color': ['case', ['get', 'autre'], '#A8B67E', '#E8893A'], 'fill-opacity': 0.08 } },
+    { id: 'terr-ligne', type: 'line', source: 'terr', paint: { 'line-color': ['case', ['get', 'autre'], '#A8B67E', '#E8893A'], 'line-width': 2.6, 'line-dasharray': [3, 2] } },
+    { id: 'terr-nom', type: 'symbol', source: 'terr', minzoom: 12, layout: { 'text-field': ['upcase', ['get', 'nom']], 'text-font': [FONT], 'text-size': 11, 'text-letter-spacing': 0.1, 'symbol-placement': 'line', 'text-offset': [0, -0.8] },
+      paint: { 'text-color': ['case', ['get', 'autre'], '#C9D69A', '#F2A65E'], 'text-halo-color': '#000', 'text-halo-width': 1.6 } },
     { id: 'zone-ligne', type: 'line', source: 'zone', layout: vis(!terre.lots.length), paint: { 'line-color': '#F7DBA7', 'line-width': 1.2, 'line-opacity': 0.5, 'line-dasharray': [4, 3] } },
     { id: 'lots-fill', type: 'fill', source: 'lots', layout: vis(lotsOn), paint: { 'fill-color': '#B8B06A', 'fill-opacity': ['case', ['==', ['get', 'choisi'], true], 0.16, 0.0] } },
     { id: 'lots-halo', type: 'line', source: 'lots', filter: ['!=', ['get', 'voisin'], true], layout: vis(lotsOn), paint: { 'line-color': '#000', 'line-opacity': 0.6, 'line-width': ['case', ['==', ['get', 'choisi'], true], 6, 3] } },
@@ -479,6 +529,7 @@ function renderData() {
   map.getSource('lots').setData(dataLots());
   map.getSource('coins').setData(dataCoins());
   map.getSource('ess').setData(dataEss());
+  if (map.getSource('terr')) map.getSource('terr').setData(dataTerr());
   map.getSource('lignes').setData(dataLignes());
   map.getSource('etiq').setData(dataEtiq());
   renderMarkers();
@@ -489,7 +540,7 @@ function renderMarkers() {
     if (!visible(p)) return;
     const t = POINTS[p.type] || POINTS.autre;
     const el = document.createElement('div'); el.className = 'pin' + (p.vis === 'moi' ? ' moi' : ''); el.innerHTML = t.i;
-    el.addEventListener('click', (e) => { e.stopPropagation(); fichePoint(p); });
+    el.addEventListener('click', (e) => { e.stopPropagation(); if (!$('ligne').hidden) { const t = POINTS[p.type] || POINTS.autre; allerVersPoint(p.coord, p.nom || t.nom, t.nom); return; } fichePoint(p); });
     markers.push(new maplibregl.Marker({ element: el }).setLngLat(p.coord).addTo(map));
   });
 }
@@ -512,9 +563,12 @@ function initMap() {
 function onMapClick(e) {
   const ll = [e.lngLat.lng, e.lngLat.lat];
   if (outil) { ajoutSommet(ll); return; }
+  if ($('ligne') && !$('ligne').hidden) { choisirCibleCarte(e.point, ll); return; }
   if (pickLots) { const f = map.queryRenderedFeatures(e.point, { layers: ['lots-fill', 'lots-ligne'] })[0]; if (f) toggleLot(f.properties.lot); else identifierBail(e.point, ll); return; }
   const lg = map.queryRenderedFeatures([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: Object.keys(LIGNES).map((k) => 'ligne-' + k) })[0];
   if (lg) { const l = terre.lignes.find((x) => x.id === lg.properties.id); if (l) return ficheLigne(l); }
+  const tz = map.queryRenderedFeatures([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: ['terr-ligne'] })[0];
+  if (tz) { const z = terre.zones.find((x) => x.id === tz.properties.id); if (z) return ficheTerr(z); const p = partages.find((x) => x.id === tz.properties.id); if (p) return ficheTerrPartage(p); }
   const ez = map.queryRenderedFeatures(e.point, { layers: ['ess-fill'] })[0];
   const lot = map.queryRenderedFeatures(e.point, { layers: ['lots-fill'] })[0] || lotAt(ll);
   if (ez) { const z = terre.zones.find((x) => x.id === ez.properties.id); if (z) return ficheZone(z, lot); }
@@ -589,7 +643,7 @@ async function keepAwake(on) {
 }
 
 /* ---------- Trouver la ligne ---------- */
-let cibleBearing = null, derniereD = null;
+let cibleBearing = null, derniereD = null, ptCible = null;
 function plusProche(P) {
   let best = null;
   rings.forEach((r, ri) => {
@@ -600,19 +654,45 @@ function plusProche(P) {
   });
   return best;
 }
-function prochSurRing(P, ri) {
+function sectionsTerre() { // lignes entre deux coins, sans doublon (ligne commune à deux lots)
+  const out = [];
+  rings.forEach((r, ri) => {
+    const n = r.xy.length - 1, cs = [...new Set(r.coins.map((c) => c % n))].sort((a, b) => a - b);
+    const tranches = [];
+    if (cs.length < 2) tranches.push([...Array(n).keys()]);
+    else cs.forEach((c, j) => { const fin = cs[(j + 1) % cs.length], segs = []; let i = c; do { segs.push(i); i = (i + 1) % n; } while (i !== fin); tranches.push(segs); });
+    const cx = r.xy.slice(0, n).reduce((a, p) => [a[0] + p[0] / n, a[1] + p[1] / n], [0, 0]);
+    tranches.forEach((segs) => {
+      const L = segs.reduce((t, i) => t + (r.cum[i + 1] - r.cum[i]), 0);
+      if (L < 15) return;
+      let rest = L / 2, mid = r.xy[segs[0]];
+      for (const i of segs) { const l = r.cum[i + 1] - r.cum[i]; if (rest <= l) { const t = l ? rest / l : 0; mid = [r.xy[i][0] + t * (r.xy[i + 1][0] - r.xy[i][0]), r.xy[i][1] + t * (r.xy[i + 1][1] - r.xy[i][1])]; break; } rest -= l; }
+      const dbl = out.find((o) => Math.hypot(o.mid[0] - mid[0], o.mid[1] - mid[1]) < 15 && Math.abs(o.L - L) < Math.max(15, L * 0.1));
+      if (dbl) { if (dbl.lots.indexOf(r.lot) < 0) dbl.lots.push(r.lot); return; }
+      out.push({ ri, segs, L, mid, lots: [r.lot], cote: ['nord', 'est', 'sud', 'ouest'][Math.round(bearing(toLL(cx), toLL(mid)) / 90) % 4] });
+    });
+  });
+  return out;
+}
+function prochSurRing(P, ri, segs) {
   const r = rings[ri]; let best = null;
-  for (let i = 0; i < r.xy.length - 1; i++) { const pr = projSeg(P, r.xy[i], r.xy[i + 1]); if (!best || pr.d < best.d) best = Object.assign(pr, { ri, i }); }
+  for (let i = 0; i < r.xy.length - 1; i++) {
+    if (segs && segs.indexOf(i) < 0) continue; const pr = projSeg(P, r.xy[i], r.xy[i + 1]); if (!best || pr.d < best.d) best = Object.assign(pr, { ri, i }); }
   return best;
 }
 function ouvrirLigne() {
-  if (!cadastre) { toast('Les lignes de lots ne sont pas encore chargées : MENU → Télécharger.'); return; }
+  if (!cadastre && !terre.points.length) { toast('Les lignes de lots ne sont pas encore chargées : MENU → Télécharger.'); return; }
   fermerFiche(); fermerSheet();
   $('ligne').hidden = false; startGps(); keepAwake(true);
   if (!enableCompass.on && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') enableCompass();
   majLigne();
 }
-function fermerLigne() { $('ligne').hidden = true; suivi = null; $('ln-follow').textContent = 'SUIVRE LA LIGNE'; $('ln-follow').classList.remove('on'); $('ln-suivi').hidden = true; setCible([]); keepAwake(false); }
+function resetCible() {
+  suivi = null; ptCible = null;
+  $('ln-follow').textContent = 'ALLER VERS…'; $('ln-follow').classList.remove('on'); $('ln-follow').onclick = menuAllerVers;
+  $('ln-close').textContent = 'FERMER'; $('ln-suivi').hidden = true;
+}
+function fermerLigne() { $('ligne').hidden = true; resetCible(); setCible([]); keepAwake(false); }
 function setCible(f) { if (map && map.getSource('cible')) map.getSource('cible').setData(fc(f)); }
 function ancreLot(P) { // dans quel lot suis-je ?
   const feats = lotFeatures(true);
@@ -622,9 +702,11 @@ function ancreLot(P) { // dans quel lot suis-je ?
 function majLigne() {
   $('ln-acc').textContent = acc ? '±' + acc.toFixed(acc < 10 ? 1 : 0).replace('.', ',') + ' m' : '—';
   if (!pos) { $('ln-dir').textContent = 'Recherche du GPS…'; return; }
+  if (ptCible) { majPoint(); return; }
+  $('ln-cap-l').textContent = 'CAP DE LA LIGNE'; $('ln-coin-l').textContent = 'PROCHAIN COIN';
   if (!rings.length) { $('ln-dir').textContent = 'Aucune ligne de lot chargée.'; return; }
   const P = toXY(pos);
-  const best = suivi ? prochSurRing(P, suivi.ri) : plusProche(P);
+  const best = suivi ? prochSurRing(P, suivi.ri, suivi.segs) : plusProche(P);
   const r = rings[best.ri];
   const A = r.xy[best.i], B = r.xy[best.i + 1];
   const Fll = toLL(best.F);
@@ -663,10 +745,144 @@ function majLigne() {
   } else {
     $('ln-dir').textContent = best.d < 3 ? 'Tu es sur la ligne · ' + nomLot(r.lot) : 'Ligne · ' + nomLot(r.lot) + ' vers le ' + dirLong(cibleBearing);
   }
-  setCible([{ type: 'Feature', properties: { k: 'seg' }, geometry: { type: 'LineString', coordinates: [toLL(A), toLL(B)] } },
-    { type: 'Feature', properties: { k: 'pied' }, geometry: { type: 'LineString', coordinates: [pos, Fll] } }]);
+  const secF = suivi && suivi.segs ? [{ type: 'Feature', properties: { k: 'seg' }, geometry: { type: 'LineString', coordinates: suivi.segs.map((i) => r.ll[i]).concat([r.ll[suivi.segs[suivi.segs.length - 1] + 1]]) } }] : [];
+  setCible(secF.concat([{ type: 'Feature', properties: { k: 'seg' }, geometry: { type: 'LineString', coordinates: [toLL(A), toLL(B)] } },
+    { type: 'Feature', properties: { k: 'pied' }, geometry: { type: 'LineString', coordinates: [pos, Fll] } }]));
   suivi && (suivi.segB = segB);
   majFleche();
+}
+/* ---------- Choisir la cible sur la carte ---------- */
+function choisirCibleCarte(px, ll) {
+  const mpp = 156543.03 * Math.cos(ll[1] * Math.PI / 180) / Math.pow(2, map.getZoom()), tol = Math.max(8, 28 * mpp);
+  const P = toXY(ll);
+  // 1. une ligne tracée (chemin, sentier, ruisseau…)
+  const lg = map.queryRenderedFeatures([[px.x - 12, px.y - 12], [px.x + 12, px.y + 12]], { layers: Object.keys(LIGNES).map((k) => 'ligne-' + k).filter((l) => map.getLayer(l)) })[0];
+  if (lg) { const l = terre.lignes.find((x) => x.id === lg.properties.id); if (l) { const t = LIGNES[l.type] || LIGNES.autre; allerVersPoint(plusProcheSur(l.coords, ll), l.nom || t.nom, t.nom); return; } }
+  // 2. une ligne de lot de ma terre
+  let best = null;
+  sectionsTerre().forEach((sec) => { const b = prochSurRing(P, sec.ri, sec.segs); if (!best || b.d < best.d) best = Object.assign({ sec }, b); });
+  if (best && best.d < tol) { resetCible(); toggleSuivi(best.sec); toast('Ligne choisie : la flèche te mène à la ligne, puis la suit.'); return; }
+  toast('Touche une ligne de lot, un point ou un chemin (ou ALLER VERS… pour la liste).');
+}
+function plusProcheSur(coords, ll) {
+  const P = toXY(ll); let best = null;
+  for (let i = 0; i < coords.length - 1; i++) { const pr = projSeg(P, toXY(coords[i]), toXY(coords[i + 1])); if (!best || pr.d < best.d) best = pr; }
+  return best ? toLL(best.F) : coords[0];
+}
+
+/* ---------- Itinéraire par les chemins ---------- */
+const TYPES_CHEMIN = ['chemin', 'sentier', 'ruban'];
+const BOIS = 2.5; // marcher en forêt « coûte » 2,5 fois plus que sur un chemin
+const cheminsDispo = () => terre.lignes.filter((l) => TYPES_CHEMIN.includes(l.type) && l.coords.length >= 2);
+function calculRoute(A, B) {
+  const ls = cheminsDispo(); if (!ls.length) return null;
+  const nodes = [toXY(A), toXY(B)], adj = [[], []], add = (i, j, c) => { adj[i].push([j, c]); adj[j].push([i, c]); };
+  const neu = (xy) => { nodes.push(xy); adj.push([]); return nodes.length - 1; };
+  const d2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const vtx = [];
+  ls.forEach((l) => {
+    const xy = l.coords.map(toXY), ids = xy.map(neu);
+    for (let i = 1; i < ids.length; i++) add(ids[i - 1], ids[i], d2(xy[i - 1], xy[i]));
+    // entrée/sortie du chemin au point le plus proche de A et de B
+    [0, 1].forEach((k) => { let b = null;
+      for (let i = 0; i < xy.length - 1; i++) { const pr = projSeg(nodes[k], xy[i], xy[i + 1]); if (!b || pr.d < b.d) b = Object.assign({ i }, pr); }
+      const n = neu(b.F); add(n, ids[b.i], d2(b.F, xy[b.i])); add(n, ids[b.i + 1], d2(b.F, xy[b.i + 1])); add(k, n, b.d * BOIS); vtx.push(n); });
+    ids.forEach((n) => vtx.push(n));
+  });
+  add(0, 1, d2(nodes[0], nodes[1]) * BOIS);
+  // jonctions entre chemins (moins de 30 m)
+  for (let a = 0; a < vtx.length; a++) for (let b = a + 1; b < vtx.length; b++) { const d = d2(nodes[vtx[a]], nodes[vtx[b]]); if (d > 0 && d < 30) add(vtx[a], vtx[b], d * BOIS); }
+  // Dijkstra
+  const n = nodes.length, dist0 = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), vu = new Uint8Array(n);
+  dist0[0] = 0;
+  for (let it = 0; it < n; it++) {
+    let u = -1; for (let i = 0; i < n; i++) if (!vu[i] && (u < 0 || dist0[i] < dist0[u])) u = i;
+    if (u < 0 || dist0[u] === Infinity || u === 1) break; vu[u] = 1;
+    adj[u].forEach(([v, c]) => { if (dist0[u] + c < dist0[v]) { dist0[v] = dist0[u] + c; prev[v] = u; } });
+  }
+  const chemin = []; for (let u = 1; u >= 0; u = prev[u]) chemin.unshift(u);
+  if (chemin.length <= 2) return null; // tout droit est plus court
+  return chemin.map((i) => toLL(nodes[i]));
+}
+function guideRoute() { // point à viser ~25 m devant sur l'itinéraire, et distance restante
+  const r = ptCible.route, P = toXY(pos); let best = null;
+  for (let i = 0; i < r.length - 1; i++) { const pr = projSeg(P, toXY(r[i]), toXY(r[i + 1])); if (!best || pr.d < best.d) best = Object.assign({ i }, pr); }
+  if (best.d > Math.max(40, (acc || 5) * 2)) return null; // trop loin de l'itinéraire : recalcul
+  let reste = 0, vise = null, cumul = 0, cur = best.F;
+  for (let i = best.i; i < r.length - 1; i++) {
+    const a = i === best.i ? cur : toXY(r[i]), b = toXY(r[i + 1]), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!vise && cumul + l >= 25) { const t = (25 - cumul) / (l || 1); vise = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]; }
+    cumul += l; reste += l;
+  }
+  return { vise: toLL(vise || toXY(r[r.length - 1])), reste, ecart: best.d, etape: best.i === 0 ? 'entree' : best.i >= r.length - 2 ? 'sortie' : 'chemin' };
+}
+function majPoint() {
+  const ll = ptCible.ll; let d = dist(pos, ll), vise = ll, g = null;
+  if (ptCible.routeFixe && d > 30) { ptCible.route = ptCible.routeFixe; g = guideRoute(); if (g) { vise = g.vise; d = g.reste; } }
+  else if (ptCible.via && d > 30) {
+    if (!ptCible.route || !(g = guideRoute())) { ptCible.route = calculRoute(pos, ll); g = ptCible.route ? guideRoute() : null; }
+    if (g) { vise = g.vise; d = g.reste; }
+  }
+  cibleBearing = bearing(pos, vise); derniereD = d;
+  $('ln-cap-l').textContent = 'CAP À SUIVRE'; $('ln-coin-l').textContent = 'À PIED';
+  $('ln-dist').textContent = fmtM(d);
+  const arrive = d < Math.max(5, (acc || 5) * 0.8);
+  $('ln-dir').textContent = (arrive ? 'Tu es rendu · ' : 'Vers : ') + ptCible.nom + (arrive ? '' : g ? ({ entree: ' · coupe dans le bois jusqu\'au chemin', chemin: ' · suis le chemin', sortie: ' · quitte le chemin, coupe vers la cible' })[g.etape] : ' · ' + dirLong(cibleBearing));
+  const side = $('ln-side'); side.textContent = arrive ? 'ARRIVÉ' : 'CIBLE · ' + (ptCible.type || 'point').toUpperCase(); side.className = 'side ' + (arrive ? 'in' : '');
+  $('ln-cap').textContent = fmtCap(cibleBearing);
+  const min = Math.round(d / 1.1 / 60); // ~4 km/h en forêt
+  $('ln-coin').textContent = min < 1 ? '< 1 min' : min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0');
+  setCible(g ? [{ type: 'Feature', properties: { k: 'route' }, geometry: { type: 'LineString', coordinates: ptCible.route } }, { type: 'Feature', properties: { k: 'pied' }, geometry: { type: 'LineString', coordinates: [pos, vise] } }]
+    : [{ type: 'Feature', properties: { k: 'pied' }, geometry: { type: 'LineString', coordinates: [pos, ll] } }]);
+  majFleche();
+}
+function allerVersPoint(ll, nom, type) {
+  fermerFiche(); fermerSheet();
+  resetCible(); ptCible = { ll, nom, type, via: !!store.get('viaChemins') && cheminsDispo().length > 0 };
+  $('ligne').hidden = false; startGps(); keepAwake(true);
+  if (!enableCompass.on && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') enableCompass();
+  $('ln-follow').textContent = 'CHANGER DE CIBLE'; $('ln-follow').classList.add('on'); $('ln-close').textContent = 'ARRÊTER';
+  majLigne();
+}
+function menuAllerVers() {
+  depart = store.get('depart');
+  const pts = terre.points.filter(visible).map((p) => ({ p, d: pos ? dist(pos, p.coord) : 0 })).sort((a, b) => a.d - b.d);
+  const items = pts.map(({ p, d }) => { const t = POINTS[p.type] || POINTS.autre;
+    return '<div class="item" data-p="' + p.id + '"><span class="ic">' + t.i + '</span><div class="t"><b>' + esc(p.nom || t.nom) + '</b><span>' + esc(t.nom) + (pos ? ' · ' + fmtM(d) + ' ' + dirLong(bearing(pos, p.coord)) : '') + '</span></div></div>'; }).join('');
+  const nbCh = cheminsDispo().length;
+  sheet('<h2>ALLER VERS</h2>' +
+    '<p class="muted small">Ou touche directement une ligne de lot, un point ou un chemin sur la carte.</p>' +
+    (nbCh ? '<label class="chk"><input type="checkbox" id="av-via"' + (store.get('viaChemins') ? ' checked' : '') + '> Utiliser mes chemins et sentiers (' + nbCh + ') : coupe dans le bois jusqu\'au chemin, suis-le, puis quitte-le au besoin</label>' : '') +
+    (rings.length ? '<div class="item" data-x="ligne"><span class="ic">' + ICO.lots + '</span><div class="t"><b>Ligne de ma terre</b><span>La plus proche · la flèche suit ensuite la ligne</span></div></div>' : '') +
+    (pos ? '<div class="item" data-x="depart"><span class="ic">' + ICO.point + '</span><div class="t"><b>Point de départ (ici, maintenant)</b><span>Garde ta position pour revenir ici plus tard</span></div></div>' : '') +
+    (depart ? '<div class="item" data-x="retour"><span class="ic">' + ICO.point + '</span><div class="t"><b>Retour au point de départ</b><span>Gardé à ' + depart.h + (pos ? ' · ' + fmtM(dist(pos, depart.ll)) : '') + '</span></div></div>' : '') +
+    '<h4>POINTS</h4>' + (items || '<p class="muted small">Aucun point. Utilise MARQUER pour ajouter tes caches, salines, caméras…</p>'));
+  if ($('av-via')) $('av-via').onchange = () => store.set('viaChemins', $('av-via').checked);
+  $('sheet').querySelectorAll('.item').forEach((it) => {
+    it.onclick = () => {
+      const d = it.dataset; fermerSheet();
+      if (d.x === 'ligne') { menuLignes(); return; }
+      if (d.x === 'depart') { depart = { ll: pos.slice(), h: new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) }; store.set('depart', depart); toast('Point de départ gardé. ALLER VERS → Retour pour revenir.'); return; }
+      if (d.x === 'retour') { allerVersPoint(depart.ll, 'Point de départ', 'départ'); return; }
+      if (d.p) { const p = terre.points.find((x) => x.id === d.p); const t = POINTS[p.type] || POINTS.autre; allerVersPoint(p.coord, p.nom || t.nom, t.nom); }
+    };
+  });
+}
+let depart = null;
+function menuLignes() {
+  const secs = sectionsTerre();
+  const P = pos ? toXY(pos) : null;
+  secs.forEach((s) => { s.d = P ? prochSurRing(P, s.ri, s.segs).d : 0; });
+  if (P) secs.sort((a, b) => a.d - b.d);
+  const nom = (s) => s.lots.length > 1 ? 'Ligne entre ' + s.lots.map(nomLot).join(' et ') : 'Ligne ' + s.cote + ' · ' + nomLot(s.lots[0]);
+  sheet('<h2>QUELLE LIGNE?</h2><p class="muted small">La ligne choisie s\'allume en orange sur la carte. La flèche te mène à la ligne, puis la suit.</p>' +
+    (P ? '<div class="item" data-k="proche"><span class="ic">' + ICO.lots + '</span><div class="t"><b>La plus proche</b><span>Automatique</span></div></div>' : '') +
+    secs.map((s, k) => '<div class="item" data-k="' + k + '"><span class="ic">' + ICO.ligne + '</span><div class="t"><b>' + esc(nom(s)) + '</b><span>' + fmtM(s.L) + ' de long' + (P ? ' · à ' + fmtM(s.d) : '') + '</span></div></div>').join(''));
+  $('sheet').querySelectorAll('.item').forEach((it) => {
+    const s = secs[+it.dataset.k];
+    if (s) it.onpointerenter = it.ontouchstart = () => { const r = rings[s.ri]; setCible([{ type: 'Feature', properties: { k: 'seg' }, geometry: { type: 'LineString', coordinates: s.segs.map((i) => r.ll[i]).concat([r.ll[s.segs[s.segs.length - 1] + 1]]) } }]); };
+    it.onclick = () => { fermerSheet(); resetCible(); if (s) toggleSuivi(s); else toggleSuivi(); };
+  });
 }
 function majFleche() {
   // en mode suivi, près de la ligne : la flèche montre le sens de la ligne; sinon elle pointe vers la ligne
@@ -676,14 +892,14 @@ function majFleche() {
   $('ln-arrow').style.transform = 'rotate(' + rot + 'deg)';
   $('ln-n').style.transform = 'translateX(-50%) rotate(' + (heading == null ? 0 : -heading) + 'deg)';
 }
-function toggleSuivi() {
-  if (suivi) { suivi = null; $('ln-follow').textContent = 'SUIVRE LA LIGNE'; $('ln-follow').classList.remove('on'); $('ln-suivi').hidden = true; majLigne(); return; }
+function toggleSuivi(sec) {
+  if (suivi) { resetCible(); majLigne(); return; }
   if (!pos || !rings.length) { toast('Attends d\'avoir le GPS.'); return; }
-  const P = toXY(pos), best = plusProche(P), r = rings[best.ri];
+  const P = toXY(pos), best = sec ? prochSurRing(P, sec.ri, sec.segs) : plusProche(P), r = rings[best.ri];
   let segB = bearing(toLL(r.xy[best.i]), toLL(r.xy[best.i + 1])), dir = 1;
   const h = heading != null ? heading : gpsSpeedCourse;
   if (h != null && Math.abs(((segB - h + 540) % 360) - 180) > 90) dir = -1;
-  suivi = { ri: best.ri, dir };
+  suivi = { ri: best.ri, dir, segs: sec ? sec.segs : null };
   $('ln-follow').textContent = 'INVERSER LE SENS'; $('ln-follow').classList.add('on'); $('ln-suivi').hidden = false;
   $('ln-follow').onclick = () => { if (suivi) { suivi.dir *= -1; majLigne(); toast('Sens inversé'); } };
   $('ln-close').textContent = 'ARRÊTER';
@@ -718,15 +934,69 @@ function fichePoint(p) {
   const t = POINTS[p.type] || POINTS.autre;
   const act = [['TROUVER', () => { naviguerVers(p.coord, p.nom || t.nom); }]];
   if (peutModifier()) act.push(['MODIFIER', () => formPoint(p)]);
-  fiche('<h3>' + t.i + ' ' + esc(p.nom || t.nom) + '</h3><p class="muted small">' + esc(t.nom) + (p.vis === 'moi' ? ' · visible pour moi seulement' : '') + distIci(p.coord) + '</p>' +
+  fiche('<h3><span class="h-ic">' + t.i + '</span>' + esc(p.nom || t.nom) + '</h3><p class="muted small">' + esc(t.nom) + (p.vis === 'moi' ? ' · visible pour moi seulement' : '') + distIci(p.coord) + '</p>' +
     (p.note ? '<p>' + esc(p.note) + '</p>' : '') + (p.type === 'repere' && p.coin ? '<p class="small muted">Associé au coin du cadastre à ' + fmtM(dist(p.coin, p.coord)) + (p.recaler ? ' · sert au recalage' : '') + '</p>' : ''), act);
 }
 function ficheZone(z, lot) {
+  if (estTerr(z)) return ficheTerr(z);
   const e = ESSENCES[z.essence] || ESSENCES.autre;
   const act = [];
   if (peutModifier()) act.push(['MODIFIER', () => formZone(z)]);
   if (lot) act.push(['LOT ' + (lot.properties ? lot.properties.lot : lot.lot), () => ficheLot(lot.properties ? lot.properties.lot : lot.lot)]);
   fiche('<h3><span class="sw" style="display:inline-block;background:' + e.c + '"></span> ' + esc(z.nom || e.nom) + '</h3><p class="muted small">' + esc(e.nom) + ' · ' + fmtHa(areaM2(ferme(z.coords))) + '</p>' + (z.note ? '<p>' + esc(z.note) + '</p>' : ''), act);
+}
+const txtEsp = (l) => (l || []).map((k) => (ESPECES[k] || { nom: k }).nom).join(' · ');
+function ficheTerr(z) {
+  const act = [['ANALYSER (ORIGNAL)', () => analyserTerritoire(z)]];
+  if (store.get('analyse.' + z.id)) act.push(['DERNIÈRE ANALYSE', () => afficherAnalyse(store.get('analyse.' + z.id)), 'ghost']);
+  if (peutModifier()) act.push(['MODIFIER', () => formTerr(z), 'ghost']);
+  fiche('<h3><span class="h-ic">' + ICO.terr + '</span>' + esc(z.nom || 'Territoire de chasse') + '</h3><p class="muted small">Territoire de chasse · ' + fmtHa(areaM2(ferme(z.coords))) + (z.partage ? ' · <b style="color:#A8B67E">PARTAGÉ</b>' : ' · privé') + '</p>' + (z.especes && z.especes.length ? '<p class="small"><b>Espèces :</b> ' + esc(txtEsp(z.especes)) + '</p>' : '') + (z.note ? '<p>' + esc(z.note) + '</p>' : ''), act);
+}
+function ficheTerrPartage(p) {
+  const c = p.contact || {};
+  const lien = (v, pre) => v ? '<a href="' + pre + esc(v) + '" style="color:#E2D29B">' + esc(v) + '</a>' : '';
+  fiche('<h3><span class="h-ic">' + ICO.terr + '</span>' + esc(p.nom || 'Territoire partagé') + '</h3><p class="muted small">Territoire partagé par un autre chasseur · ' + fmtHa(areaM2(ferme(p.geom))) + '</p>' + (p.especes && p.especes.length ? '<p class="small"><b>Espèces :</b> ' + esc(txtEsp(p.especes)) + '</p>' : '') +
+    (p.note ? '<p>' + esc(p.note) + '</p>' : '') +
+    '<p class="small">' + [c.nom ? '<b>' + esc(c.nom) + '</b>' : '', lien(c.tel, 'tel:'), lien(c.courriel, 'mailto:')].filter(Boolean).join('<br>') + '</p>', []);
+}
+function formTerr(z) {
+  const neuf = !z.id, c = z.contact || {};
+  sheet('<h2>' + (neuf ? 'TERRITOIRE DE CHASSE' : 'MODIFIER LE TERRITOIRE') + '</h2><p class="muted small">' + fmtHa(areaM2(ferme(z.coords))) + '</p>' +
+    '<label class="f">NOM</label><input id="f-nom" value="' + esc(z.nom || '') + '" placeholder="ex. Territoire du lac à la Truite">' +
+    '<label class="f">ESPÈCES CHASSÉES</label><div class="chips" id="f-esp">' + Object.entries(ESPECES).map(([k, e]) => '<button type="button" class="chip' + ((z.especes || []).includes(k) ? ' on' : '') + '" data-k="' + k + '">' + (e.i || '') + esc(e.nom) + '</button>').join('') + '</div>' +
+    '<label class="f">NOTE</label><textarea id="f-note" placeholder="règles, saison, accès…">' + esc(z.note || '') + '</textarea>' +
+    '<label class="chk"><input type="checkbox" id="f-part"' + (z.partage ? ' checked' : '') + '> Partager ce territoire avec les autres utilisateurs de MonTerritoire</label>' +
+    '<div id="f-contact"' + (z.partage ? '' : ' hidden') + '><div class="note">Les autres utilisateurs verront le contour de ce territoire, son nom, ta note et les coordonnées ci-dessous. Laisse vide ce que tu ne veux pas montrer. Tu peux arrêter le partage en tout temps.</div>' +
+    '<label class="f">NOM À AFFICHER</label><input id="f-cnom" value="' + esc(c.nom || (user && user.user_metadata && user.user_metadata.full_name) || '') + '">' +
+    '<label class="f">TÉLÉPHONE</label><input id="f-ctel" type="tel" value="' + esc(c.tel || '') + '">' +
+    '<label class="f">COURRIEL</label><input id="f-cmail" type="email" value="' + esc(c.courriel || (user && user.email) || '') + '"></div>' +
+    '<div class="row"><button class="btn" id="f-ok">ENREGISTRER</button>' + (neuf ? '' : '<button class="btn danger" id="f-del">SUPPRIMER</button>') + '<button class="btn ghost" id="f-x">ANNULER</button></div>');
+  $('f-part').onchange = () => { $('f-contact').hidden = !$('f-part').checked; };
+  $('f-esp').querySelectorAll('.chip').forEach((b) => { b.onclick = () => b.classList.toggle('on'); });
+  bind('f-x', fermerSheet);
+  bind('f-del', () => { if (confirm('Supprimer ce territoire ?')) { supprimer('zones', z.id); partagerTerr({ id: z.id, partage: false }); saveTerre(); fermerSheet(); fermerFiche(); } });
+  bind('f-ok', () => {
+    const o = neuf ? { id: uid(), coords: z.coords, essence: 'territoire' } : terre.zones.find((x) => x.id === z.id);
+    o.nom = $('f-nom').value.trim(); o.note = $('f-note').value.trim(); o.partage = $('f-part').checked;
+    o.especes = [...$('f-esp').querySelectorAll('.chip.on')].map((b) => b.dataset.k);
+    o.contact = o.partage ? { nom: $('f-cnom').value.trim(), tel: $('f-ctel').value.trim(), courriel: $('f-cmail').value.trim() } : null;
+    o.maj = nowIso(); o.auteur = o.auteur || moi();
+    if (neuf) terre.zones.push(o); saveTerre(); partagerTerr(o); fermerSheet(); ficheTerr(o);
+  });
+}
+async function partagerTerr(z) {
+  if (!navigator.onLine) { if (z.partage) toast('Hors ligne : le partage se fera au retour du réseau (modifie-le à nouveau).'); return; }
+  try {
+    if (z.partage) {
+      const { error } = await sb.from('territoires_partages').upsert({ id: z.id, owner_id: user.id, terre_id: terreId, nom: z.nom || null, note: z.note || null, especes: z.especes || [], geom: z.coords, contact: z.contact || {}, updated_at: nowIso() });
+      toast(error ? 'Partage impossible : ' + error.message : 'Territoire partagé avec les autres utilisateurs.');
+    } else await sb.from('territoires_partages').delete().eq('id', z.id);
+  } catch (e) {}
+}
+async function chargerPartages() {
+  partages = store.get('partages', []);
+  if (navigator.onLine) { try { const { data, error } = await sb.from('territoires_partages').select('id, nom, note, especes, geom, contact').neq('owner_id', user.id).limit(500); if (!error) { partages = data || []; store.set('partages', partages); } } catch (e) {} }
+  if (map && map.getSource('terr')) map.getSource('terr').setData(dataTerr());
 }
 function ficheLigne(l) {
   const t = LIGNES[l.type] || LIGNES.autre;
@@ -735,6 +1005,7 @@ function ficheLigne(l) {
 }
 let navCible = null;
 function naviguerVers(ll, nom) {
+  if (typeof allerVersPoint === 'function') { allerVersPoint(ll, nom); return; }
   navCible = { ll, nom }; startGps();
   const maj = () => { if (!navCible || $('fiche').hidden) { navCible = null; return; }
     const el = $('nav-dist'); if (el && pos) el.textContent = fmtM(dist(pos, navCible.ll)) + ' · cap ' + fmtCap(bearing(pos, navCible.ll)); };
@@ -753,14 +1024,16 @@ function menuAjout() {
   sheet('<h2>AJOUTER</h2><div class="grid2">' +
     '<button class="choix" id="a-point"><i>' + ICO.point + '</i>Point</button>' +
     '<button class="choix" id="a-repere"><i>' + ICO.repere + '</i>Repère d\'arpentage</button>' +
+    '<button class="choix" id="a-terr"><i>' + ICO.terr + '</i>Territoire de chasse</button>' +
     '<button class="choix" id="a-zone"><i>' + ICO.zone + '</i>Zone d\'essence</button>' +
     '<button class="choix" id="a-ligne"><i>' + ICO.ligne + '</i>Ligne (ruisseau, chemin…)</button>' +
     '<button class="choix" id="a-trace"><i>' + ICO.trace + '</i>Ligne en marchant</button>' +
     (owner ? '<button class="choix" id="a-lots"><i>' + ICO.lots + '</i>Choisir nos lots</button>' : '') +
     '</div><div class="note">Touche la carte pour placer les sommets, ou utilise « ICI (GPS) » pour ajouter ta position (moyenne si tu restes immobile).</div>');
-  bind('a-point', () => debutOutil('point'));
+  bind('a-point', () => menuTypePoint(null, (k) => { debutOutil('point'); outil.type = k; $('outil-txt').textContent = POINTS[k].nom + ' : touche la carte (ou ICI) pour le placer.'; }));
   bind('a-repere', () => debutOutil('repere'));
   bind('a-zone', () => debutOutil('zone'));
+  bind('a-terr', () => debutOutil('terr'));
   bind('a-ligne', () => debutOutil('ligne'));
   bind('a-trace', () => debutOutil('trace'));
   bind('a-lots', debutChoixLots);
@@ -774,7 +1047,7 @@ function menuListe() {
   const lg = terre.lignes.map((l) => { const t = LIGNES[l.type] || LIGNES.autre;
     return '<div class="item" data-l="' + l.id + '"><span class="sw" style="background:' + t.c + '"></span><div class="t"><b>' + esc(l.nom || t.nom) + '</b><span>' + esc(t.nom) + ' · ' + fmtM(lenM(l.coords)) + '</span></div></div>'; }).join('');
   // superficie par essence
-  const parEss = {}; terre.zones.forEach((z) => { parEss[z.essence] = (parEss[z.essence] || 0) + areaM2(ferme(z.coords)); });
+  const parEss = {}; terre.zones.filter((z) => !estTerr(z)).forEach((z) => { parEss[z.essence] = (parEss[z.essence] || 0) + areaM2(ferme(z.coords)); });
   const totLots = rings.length && terre.lots.length ? rings.reduce((s, r) => s + areaM2(r.ll), 0) : 0;
   sheet('<h2>LA TERRE</h2>' + (totLots ? '<p class="muted">Superficie des lots choisis : <b style="color:#FFE14D">' + fmtHa(totLots) + '</b></p>' : '') +
     '<h4>LOTS</h4>' + (lots || '<p class="muted small">Aucun lot choisi' + (owner ? ' — AJOUTER → Choisir nos lots.' : '.') + '</p>') +
@@ -952,7 +1225,7 @@ async function telecharger() {
 const AVIS = 'Le plan cadastral <b>illustre</b> les limites des lots, il ne les détermine pas : seul un arpenteur-géomètre les fixe.';
 function ecranConnexion(msg) {
   const el = $('login'); el.hidden = false;
-  el.innerHTML = '<div class="lg-box"><img src="icons/logo.png" alt=""><h1>MonTerritoire</h1>' +
+  el.innerHTML = '<div class="lg-box"><img src="icons/logo.png?v=3" alt=""><h1>MonTerritoire</h1>' +
     '<p>La carte de ta terre à bois, même sans réseau : lignes de lots, boussole « trouver la ligne », caches, salines, sentiers et peuplements, partagés avec ta famille et tes chasseurs.</p>' +
     '<p class="lg-prix"><b>10 jours gratuits</b>, ensuite 20 $/an · <span>modèle d\'essai : aucun paiement réel</span></p>' +
     (msg ? '<p class="lg-err">' + esc(msg) + '</p>' : '') +
@@ -964,6 +1237,10 @@ function ecranConnexion(msg) {
     const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
     if (error) toast('Connexion impossible : ' + error.message, 4000);
   });
+}
+function compteGarde() {
+  try { const t = JSON.parse(localStorage.getItem('sb-jrjjtoysguiffalahudq-auth-token') || 'null'); if (t && t.user && t.user.id) return t.user; } catch (e) {}
+  return store.get('dernierUser');
 }
 async function deconnexion() {
   if (Object.keys(store.get('envoye', {})).length && store.get('dirty') && !confirm('Des changements ne sont pas encore envoyés. Te déconnecter quand même ?')) return;
@@ -985,7 +1262,8 @@ async function chargerMesTerres() {
 async function roleSur(t) {
   if (t.owner_id === user.id) return 'proprio';
   if (!navigator.onLine) return store.get('role.' + t.id, 'lecteur');
-  const { data } = await sb.from('membres').select('role').eq('terre_id', t.id).eq('email', (user.email || '').toLowerCase()).maybeSingle();
+  const { data, error } = await sb.from('membres').select('role').eq('terre_id', t.id).eq('email', (user.email || '').toLowerCase()).maybeSingle();
+  if (error) return store.get('role.' + t.id, 'lecteur');
   const r = data ? data.role : 'lecteur'; store.set('role.' + t.id, r); return r;
 }
 async function nouvelleTerre() {
@@ -1178,7 +1456,7 @@ function finChoixLots() {
 
 /* ---------- Dessin (points, zones, lignes, repères) ---------- */
 const NOMS_OUTIL = { point: 'Touche la carte (ou ICI) pour placer le point.', repere: 'Place-toi sur le repère, reste immobile 20 s, puis touche ICI (GPS).',
-  zone: 'Touche la carte pour les coins de la zone (3 minimum).', bail: 'Touche les coins de ton terrain de bail, dans l\'ordre (3 minimum). Aide-toi du plan de ton bail.', ligne: 'Touche la carte pour tracer la ligne.', trace: 'Marche : ta position s\'ajoute toute seule. TERMINER à la fin.' };
+  zone: 'Touche la carte pour les coins de la zone (3 minimum).', terr: 'Touche la carte pour les coins de ton territoire de chasse (3 minimum), ou marche et touche ICI à chaque coin.', bail: 'Touche les coins de ton terrain de bail, dans l\'ordre (3 minimum). Aide-toi du plan de ton bail.', ligne: 'Touche la carte pour tracer la ligne.', trace: 'Marche : ta position s\'ajoute toute seule. TERMINER à la fin.' };
 function outilUI(txt, o = {}) {
   fermerSheet(); fermerFiche();
   $('outil').hidden = false; $('outil-txt').textContent = txt;
@@ -1206,10 +1484,10 @@ function ajoutSommet(ll) {
 function majDessin() {
   if (!map.getSource('dessin')) return;
   const c = outil ? outil.coords : [], f = c.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } }));
-  if (c.length >= 2) f.push((outil.kind === 'zone' || outil.kind === 'bail') && c.length >= 3 ? { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ferme(c)] } }
+  if (c.length >= 2) f.push((outil.kind === 'zone' || outil.kind === 'bail' || outil.kind === 'terr') && c.length >= 3 ? { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ferme(c)] } }
     : { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } });
   map.getSource('dessin').setData(fc(f));
-  if (outil && (outil.kind === 'zone' || outil.kind === 'bail') && c.length >= 3) $('outil-txt').textContent = c.length + ' coins · ' + fmtHa(areaM2(ferme(c)));
+  if (outil && (outil.kind === 'zone' || outil.kind === 'bail' || outil.kind === 'terr') && c.length >= 3) $('outil-txt').textContent = c.length + ' coins · ' + fmtHa(areaM2(ferme(c)));
   else if (outil && (outil.kind === 'ligne' || outil.kind === 'trace') && c.length >= 2) $('outil-txt').textContent = c.length + ' points · ' + fmtM(lenM(c));
 }
 function annulerOutil() { if (outil && outil.timer) clearInterval(outil.timer); outil = null; $('outil').hidden = true; majDessin(); keepAwake(false); }
@@ -1217,11 +1495,12 @@ function finOutil() {
   const o = outil; if (!o) return;
   if (o.timer) clearInterval(o.timer);
   const c = o.coords;
-  if (((o.kind === 'zone' || o.kind === 'bail') && c.length < 3) || ((o.kind === 'ligne' || o.kind === 'trace') && c.length < 2) || !c.length) { toast('Pas assez de points.'); return; }
+  if (((o.kind === 'zone' || o.kind === 'bail' || o.kind === 'terr') && c.length < 3) || ((o.kind === 'ligne' || o.kind === 'trace') && c.length < 2) || !c.length) { toast('Pas assez de points.'); return; }
   outil = null; $('outil').hidden = true; majDessin(); keepAwake(false);
-  if (o.kind === 'point') formPoint({ id: null, type: 'cache', coord: c[0], vis: 'tous' });
+  if (o.kind === 'point') formPoint({ id: null, type: o.type || 'cache', coord: c[0], vis: 'tous' });
   if (o.kind === 'repere') formPoint({ id: null, type: 'repere', coord: c[0], vis: 'tous', recaler: true, note: acc ? 'Position moyenne ±' + acc.toFixed(1) + ' m' : '' });
   if (o.kind === 'zone') formZone({ id: null, essence: 'erabliere', coords: c });
+  if (o.kind === 'terr') formTerr({ id: null, essence: 'territoire', coords: c });
   if (o.kind === 'bail') ajoutBail(o.bailId, { type: 'Polygon', coordinates: [ferme(c)] }, o.desc, true);
   if (o.kind === 'ligne' || o.kind === 'trace') formLigne({ id: null, type: o.kind === 'trace' ? 'ruban' : 'ruisseau', coords: c });
 }
@@ -1239,7 +1518,7 @@ function formPoint(p) {
   const neuf = !p.id;
   let cp = p.type === 'repere' && cadastre ? coinProche(p.coord) : null;
   sheet('<h2>' + (neuf ? 'NOUVEAU POINT' : 'MODIFIER LE POINT') + '</h2>' +
-    '<label class="f">TYPE</label><select id="f-type">' + opts(POINTS, p.type) + '</select>' +
+    '<label class="f">TYPE</label><input type="hidden" id="f-type" value="' + esc(POINTS[p.type] ? p.type : 'autre') + '"><button type="button" class="ptchoix" id="f-typeb"></button>' +
     '<label class="f">NOM</label><input id="f-nom" value="' + esc(p.nom || '') + '" placeholder="ex. Cache du gros érable">' +
     '<label class="f">NOTE</label><textarea id="f-note">' + esc(p.note || '') + '</textarea>' +
     '<label class="f">VISIBLE POUR</label><select id="f-vis"><option value="tous"' + (p.vis !== 'moi' ? ' selected' : '') + '>Tout le monde</option><option value="moi"' + (p.vis === 'moi' ? ' selected' : '') + '>Moi seulement</option></select>' +
@@ -1252,7 +1531,13 @@ function formPoint(p) {
       ? '<div class="note">Coin du cadastre le plus proche : lot ' + esc(cp.lot) + ', à ' + fmtM(cp.d) + '.<br><label><input type="checkbox" id="f-recal" style="width:auto"' + (p.recaler !== false ? ' checked' : '') + '> Recaler les lignes du cadastre sur ce repère</label></div>'
       : '<div class="note">Aucun coin du cadastre à moins de 40 m : le repère sera noté, sans recalage.</div>';
   };
-  $('f-type').onchange = () => { if ($('f-type').value === 'repere' && !cp && cadastre) cp = coinProche(p.coord); repUI(); };
+  const majTypeB = () => { const t = POINTS[$('f-type').value] || POINTS.autre; $('f-typeb').innerHTML = t.i + '<span>' + esc(t.nom) + '</span><em>CHANGER</em>'; };
+  $('f-type').onchange = () => { if ($('f-type').value === 'repere' && !cp && cadastre) cp = coinProche(p.coord); repUI(); majTypeB(); };
+  $('f-typeb').onclick = () => {
+    const brouillon = { nom: $('f-nom').value, note: $('f-note').value, vis: $('f-vis').value };
+    menuTypePoint($('f-type').value, (k) => { formPoint(Object.assign({}, p, brouillon, { type: k })); });
+  };
+  majTypeB();
   repUI();
   bind('f-x', fermerSheet);
   bind('f-del', () => { if (confirm('Supprimer ce point ?')) { supprimer('points', p.id); majRecalage(); saveTerre(); fermerSheet(); fermerFiche(); } });
@@ -1272,6 +1557,7 @@ function majRecalage() {
   toast('Lignes recalées sur ' + reps.length + ' repère(s) : ' + fmtM(dist([0, LAT0], [dx, LAT0 + dy])), 3500);
 }
 function formZone(z) {
+  if (estTerr(z)) return formTerr(z);
   const neuf = !z.id;
   sheet('<h2>' + (neuf ? 'NOUVELLE ZONE' : 'MODIFIER LA ZONE') + '</h2><p class="muted small">' + fmtHa(areaM2(ferme(z.coords))) + '</p>' +
     '<label class="f">ESSENCE / PEUPLEMENT</label><select id="f-ess">' + opts(ESSENCES, z.essence) + '</select>' +
@@ -1363,10 +1649,16 @@ caleHauteur();
 async function boot() {
   registerSW();
   // session (gardée sur l'appareil : fonctionne hors ligne après la 1re connexion)
-  const { data: { session } } = await sb.auth.getSession();
+  let session = null;
+  if (navigator.onLine) {
+    try { session = (await Promise.race([sb.auth.getSession(), new Promise((r) => setTimeout(() => r({ data: { session: null } }), 6000))])).data.session; } catch (e) {}
+  }
   if (location.search.includes('code=') || location.hash.includes('access_token')) history.replaceState(null, '', location.pathname);
+  // Hors ligne : le jeton expire après 1 h et ne peut pas être renouvelé sans réseau.
+  // On garde quand même l'accès à la carte avec le compte gardé sur l'appareil; la synchro reprendra au retour du réseau.
+  if (!session) { const u = compteGarde(); if (u && (!navigator.onLine || store.get('dernierUser'))) session = { user: u }; }
   if (!session) { ecranConnexion(); return; }
-  user = session.user; $('login').hidden = true;
+  user = session.user; store.set('dernierUser', { id: user.id, email: user.email }); $('login').hidden = true;
   sb.auth.onAuthStateChange((ev, ses) => { if (ev === 'SIGNED_OUT') location.reload(); if (ses) user = ses.user; });
   await chargerMesTerres();
   terreId = store.get('terreActive');
@@ -1379,6 +1671,7 @@ async function boot() {
     store.set('bienvenue', true);
   }
   store.set('terreActive', terreId);
+  setTimeout(chargerPartages, 1500);
   terreRow = mesTerres.find((t) => t.id === terreId);
   role = await roleSur(terreRow); owner = role === 'proprio';
   loadTerre();
@@ -1411,8 +1704,8 @@ async function boot() {
     if (follow && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 16.5) }); else if (follow) toast('Recherche du GPS…');
   };
   $('ln-compass').onclick = enableCompass;
-  $('ln-follow').onclick = toggleSuivi;
-  $('ln-close').onclick = () => { if (suivi) { $('ln-close').textContent = 'FERMER'; $('ln-follow').onclick = toggleSuivi; toggleSuivi(); } else fermerLigne(); };
+  $('ln-follow').onclick = menuAllerVers;
+  $('ln-close').onclick = () => { if (suivi || ptCible) { resetCible(); majLigne(); } else fermerLigne(); };
   $('sheet-bg').onclick = fermerSheet;
   $('sheet').addEventListener('click', (e) => { if (e.target && e.target.id === 'ab-x') menu(); });
   document.querySelectorAll('.tab').forEach((t) => {

@@ -167,3 +167,36 @@ textarea { min-height: 70px; resize: vertical; }
 .h-ic { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; margin-right: 6px; color: var(--orange); }
 #fiche h3 .ico { display: inline-block; width: 22px; height: 22px; vertical-align: -4px; color: var(--creme); }
 .fond-it.sel b { color: var(--creme); } .fond-it.sel { background: rgba(226,210,155,.06); }
+
+label.chk{display:flex;gap:10px;align-items:flex-start;margin:14px 0 6px;font-size:14px;line-height:1.35;color:var(--creme)}
+label.chk input{width:22px;height:22px;flex:0 0 22px;margin:0;accent-color:#E8893A}
+
+/* Icônes de points (dessinées avec Gemini) */
+.pt-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pin { width: 40px; height: 40px; }
+.pin .pt-img { width: 30px; height: 30px; }
+.item .ic .pt-img, .h-ic .pt-img { width: 22px; height: 22px; }
+.ptgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; }
+.ptc { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: #0A0B09; color: var(--txt); font: 600 12px/1.2 'Barlow Semi Condensed', sans-serif; text-align: center; }
+.ptc .pt-img, .ptc svg { width: 46px; height: 46px; color: var(--creme); }
+.ptc.sel, .ptc:active { border-color: var(--orange); background: rgba(232,137,58,.12); }
+.ptchoix { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #0A0B09; color: var(--txt); font: 600 15px 'Barlow', sans-serif; text-align: left; }
+.ptchoix .pt-img, .ptchoix svg { width: 40px; height: 40px; flex: none; color: var(--creme); }
+.ptchoix span { flex: 1; } .ptchoix em { font-style: normal; font-size: 11px; letter-spacing: .1em; color: var(--orange); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: #0A0B09; color: var(--txt); font: 600 13px 'Barlow Semi Condensed', sans-serif; }
+.chip .pt-img { width: 20px; height: 20px; }
+.chip.on { border-color: var(--orange); background: rgba(232,137,58,.18); color: #F7D9B5; }
+
+/* Analyse de chasse */
+.legende-chaleur { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted, #9a9a8a); margin: 4px 0 8px; }
+.legende-chaleur i { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(255,225,77,.45), #FFA028, #F0501E, #C81414); }
+.ana-no { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: #C81414; border: 2px solid #FFE14D; color: #fff; font: 700 13px 'Barlow', sans-serif; flex: none; margin-right: 8px; }
+.ana-liste .item { cursor: pointer; }
+ul.ana-r { margin: 6px 0 8px 18px; padding: 0; font-size: 14px; line-height: 1.45; }
+#attente { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+#attente[hidden] { display: none; }
+.att-box { background: #111310; border: 1px solid var(--line); border-radius: 10px; padding: 22px 26px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--creme); }
+.att-box span { font-size: 13px; color: #9a9a8a; }
+.att-rond { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #3A3F31; border-top-color: #E8893A; animation: tourne 0.9s linear infinite; }
+@keyframes tourne { to { transform: rotate(360deg); } }
