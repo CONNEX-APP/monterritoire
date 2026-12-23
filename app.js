@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.1.7-essai';
+const APP_VERSION = '0.1.8-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -369,10 +369,19 @@ function buildStyle() {
     sources.omt = { type: 'vector', tiles: [tpl], minzoom: 0, maxzoom: 14,
       attribution: '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>' };
     layers.push(
-      { id: 'foret', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['wood', 'forest']]], paint: { 'fill-color': '#1F2A1A' } },
-      { id: 'eau', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#1E3640' } },
-      { id: 'cours-eau', type: 'line', source: 'omt', 'source-layer': 'waterway', paint: { 'line-color': '#4F86A0', 'line-width': 1.4 } },
-      { id: 'routes', type: 'line', source: 'omt', 'source-layer': 'transportation', paint: { 'line-color': '#8A8F7A', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 17, 4] } },
+      { id: 'foret', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['wood', 'forest']]], paint: { 'fill-color': '#26381F' } },
+      { id: 'champs', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['grass', 'farmland', 'scrub']]], paint: { 'fill-color': '#323B22' } },
+      { id: 'humide', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'wetland'], paint: { 'fill-color': '#25362F' } },
+      { id: 'parcs', type: 'line', source: 'omt', 'source-layer': 'park', paint: { 'line-color': '#5C7A3A', 'line-width': 1, 'line-dasharray': [3, 2] } },
+      { id: 'eau', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#1F4A5E' } },
+      { id: 'cours-eau', type: 'line', source: 'omt', 'source-layer': 'waterway', paint: { 'line-color': '#4F9AC0', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 16, 2.5] } },
+      { id: 'batiments', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13, paint: { 'fill-color': '#5A5446' } },
+      { id: 'limites', type: 'line', source: 'omt', 'source-layer': 'boundary', filter: ['<=', ['get', 'admin_level'], 8], paint: { 'line-color': '#8C7AA8', 'line-width': 1, 'line-dasharray': [4, 2] } },
+      { id: 'chemins', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'track'], minzoom: 11, paint: { 'line-color': '#B59A6A', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 17, 2.5], 'line-dasharray': [2, 1] } },
+      { id: 'routes', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['!', ['in', ['get', 'class'], ['literal', ['path', 'track']]]],
+        paint: { 'line-color': ['match', ['get', 'class'], 'motorway', '#E8A64A', 'trunk', '#E8A64A', 'primary', '#E2CD98', 'secondary', '#E2CD98', 'track', '#B59A6A', '#B8B8A4'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, ['match', ['get', 'class'], 'motorway', 1.5, 'trunk', 1.5, 'primary', 1.2, 0.4], 17, ['match', ['get', 'class'], 'motorway', 8, 'trunk', 7, 'primary', 6, 'secondary', 5, 'track', 2.5, 4]] } },
+      { id: 'sentiers', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'path'], minzoom: 12, paint: { 'line-color': '#C9A27A', 'line-width': 1.2, 'line-dasharray': [2, 2] } },
     );
   }
   layers.push({ id: 'satellite', type: 'raster', source: 'sat', layout: { visibility: satOn ? 'visible' : 'none' } });
@@ -406,7 +415,9 @@ function buildStyle() {
     { id: 'dessin-pts', type: 'circle', source: 'dessin', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 6, 'circle-color': '#FF7A2E', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
   );
   if (tpl) layers.push({ id: 'lieux', type: 'symbol', source: 'omt', 'source-layer': 'place', layout: { 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 12 },
-    paint: { 'text-color': '#ECE6D6', 'text-halo-color': '#14170F', 'text-halo-width': 1.4 } });
+    paint: { 'text-color': '#ECE6D6', 'text-halo-color': '#14170F', 'text-halo-width': 1.4 } },
+    { id: 'noms-eau', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 11, layout: { 'text-field': ['get', 'name'], 'text-font': [FONT], 'text-size': 11 },
+    paint: { 'text-color': '#8FC7E0', 'text-halo-color': '#14170F', 'text-halo-width': 1.2 } });
   return { version: 8, glyphs: GLYPHS, sources, layers };
 }
 function reloadStyle() { if (map) { map.setStyle(buildStyle()); } }
@@ -1297,6 +1308,10 @@ async function boot() {
   buildRings();
   initMap();
   map.on('load', () => { if (terre.lots.length || zone) fitZone(); });
+  // fond de carte (sans satellite) : adresse des tuiles OpenFreeMap, gardée pour le hors ligne
+  if (!store.get('tileTemplate') && navigator.onLine) {
+    fetch(TILEJSON).then((r) => r.json()).then((tj) => { if (tj.tiles && tj.tiles[0]) { store.set('tileTemplate', tj.tiles[0]); reloadStyle(); } }).catch(() => {});
+  }
   majTitre(); refreshStatus();
 
   $('logo').onclick = menuTerres;
