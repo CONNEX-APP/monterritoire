@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.8.0-essai';
+const APP_VERSION = '0.8.1-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -1998,6 +1998,9 @@ async function boot() {
   if (STYLES_OFM[fond] && !(await chargerStyleOfm(fond))) fond = 'sat';
   initMap();
   map.on('load', () => { if (terre.lots.length || zone) fitZone(); });
+  // point bleu dès l'ouverture (comme Terre à bois) ; relancé au retour dans l'app
+  setTimeout(startGps, 800);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) startGps(); });
   // fond de carte (sans satellite) : adresse des tuiles OpenFreeMap, gardée pour le hors ligne
   if (!store.get('tileTemplate') && navigator.onLine) {
     fetch(TILEJSON).then((r) => r.json()).then((tj) => { if (tj.tiles && tj.tiles[0]) { store.set('tileTemplate', tj.tiles[0]); reloadStyle(); } }).catch(() => {});
