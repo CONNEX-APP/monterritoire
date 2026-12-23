@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.5.0-essai';
+const APP_VERSION = '0.6.0-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -115,6 +115,7 @@ const LIGNES = { // couleurs bien distinctes des lignes de lots (or) et des terr
   ruban: { nom: 'Ligne marquée au ruban', c: '#FF3DA5', w: 3.5, d: [1, 1] },
   cloture: { nom: 'Clôture', c: '#BDBDBD', w: 2.5, d: [3, 1] },
   autre: { nom: 'Autre', c: '#4FE3B5', w: 3 },
+  route: { nom: 'Itinéraire guidé', c: '#FFC83D', w: 4.5, d: [3, 1] },
 };
 
 /* ---------- Outils ---------- */
@@ -231,6 +232,7 @@ function loadTerre() {
 function versLigne(kind, o) {
   const props = { note: o.note || '' };
   if (kind === 'point') { props.vis = o.vis || 'tous'; if (o.coin) props.coin = o.coin; props.recaler = !!o.recaler; }
+  if (kind === 'ligne' && o.type === 'route') { props.reperes = o.reperes || []; props.depart = o.depart || ''; props.arrivee = o.arrivee || ''; }
   if (kind === 'zone' && o.essence === 'territoire') { props.partage = !!o.partage; if (o.contact) props.contact = o.contact; props.especes = o.especes || []; }
   return { id: o.id, terre_id: terreId, type: kind, nom: o.nom || null,
     categorie: kind === 'zone' ? o.essence : o.type, geom: kind === 'point' ? o.coord : o.coords, props, supprime: false };
@@ -240,7 +242,7 @@ function deLigne(r) {
   const p = r.props || {}, base = { id: r.id, nom: r.nom || '', note: p.note || '', maj: r.updated_at, auteur: r.cree_par };
   if (r.type === 'point') return ['points', Object.assign(base, { type: r.categorie, coord: r.geom, vis: p.vis || 'tous', coin: p.coin, recaler: !!p.recaler })];
   if (r.type === 'zone') return ['zones', Object.assign(base, { essence: r.categorie, coords: r.geom }, r.categorie === 'territoire' ? { partage: !!p.partage, contact: p.contact || null, especes: p.especes || [] } : {})];
-  return ['lignes', Object.assign(base, { type: r.categorie, coords: r.geom })];
+  return ['lignes', Object.assign(base, { type: r.categorie, coords: r.geom }, r.categorie === 'route' ? { reperes: p.reperes || [], depart: p.depart || '', arrivee: p.arrivee || '' } : {})];
 }
 const KINDS = { points: 'point', zones: 'zone', lignes: 'ligne' };
 /* Synchro : 1) on envoie ce qui a changé sur l'appareil (ajouts, modifs, suppressions),
@@ -706,6 +708,7 @@ function startGps() {
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
 }
 function onPos(p) {
+  window.__vitesse = p.coords.speed || 0;
   const raw = [p.coords.longitude, p.coords.latitude], a = p.coords.accuracy || 30;
   if (typeof p.coords.heading === 'number' && !isNaN(p.coords.heading) && (p.coords.speed || 0) > 0.6) gpsSpeedCourse = p.coords.heading;
   // Moyenne : tant qu'on reste dans un rayon de ~5 m, on fait la moyenne pondérée des positions
@@ -970,6 +973,7 @@ function menuAllerVers() {
     '<p class="muted small">Ou touche directement une ligne de lot, un point ou un chemin sur la carte.</p>' +
     (nbCh ? '<label class="chk"><input type="checkbox" id="av-via"' + (store.get('viaChemins') ? ' checked' : '') + '> Utiliser mes chemins et sentiers (' + nbCh + ') : coupe dans le bois jusqu\'au chemin, suis-le, puis quitte-le au besoin</label>' : '') +
     (rings.length ? '<div class="item" data-x="ligne"><span class="ic">' + ICO.lots + '</span><div class="t"><b>Ligne de ma terre</b><span>La plus proche · la flèche suit ensuite la ligne</span></div></div>' : '') +
+    (itineraires().length ? '<h4>ITINÉRAIRES GUIDÉS</h4>' + itineraires().map((l) => '<div class="item" data-it="' + l.id + '"><span class="ic">' + ICO.ligne + '</span><div class="t"><b>' + esc(l.nom || 'Itinéraire') + '</b><span>' + fmtKm(lenM(l.coords)) + (l.arrivee ? ' · vers ' + esc(l.arrivee) : '') + '</span></div></div>').join('') + '<h4>AUTRES</h4>' : '') +
     (pos ? '<div class="item" data-x="depart"><span class="ic">' + ICO.point + '</span><div class="t"><b>Point de départ (ici, maintenant)</b><span>Garde ta position pour revenir ici plus tard</span></div></div>' : '') +
     (depart ? '<div class="item" data-x="retour"><span class="ic">' + ICO.point + '</span><div class="t"><b>Retour au point de départ</b><span>Gardé à ' + depart.h + (pos ? ' · ' + fmtM(dist(pos, depart.ll)) : '') + '</span></div></div>' : '') +
     '<h4>POINTS</h4>' + (items || '<p class="muted small">Aucun point. Utilise MARQUER pour ajouter tes caches, salines, caméras…</p>'));
@@ -978,6 +982,7 @@ function menuAllerVers() {
     it.onclick = () => {
       const d = it.dataset; fermerSheet();
       if (d.x === 'ligne') { menuLignes(); return; }
+      if (d.it) { const l = terre.lignes.find((x) => x.id === d.it); if (l) { fermerLigne(); ficheItineraire(l); } return; }
       if (d.x === 'depart') { depart = { ll: pos.slice(), h: new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) }; store.set('depart', depart); toast('Point de départ gardé. ALLER VERS → Retour pour revenir.'); return; }
       if (d.x === 'retour') { allerVersPoint(depart.ll, 'Point de départ', 'départ'); return; }
       if (d.p) { const p = terre.points.find((x) => x.id === d.p); const t = POINTS[p.type] || POINTS.autre; allerVersPoint(p.coord, p.nom || t.nom, t.nom); }
@@ -1115,6 +1120,7 @@ async function chargerPartages() {
   if (map && map.getSource('terr')) map.getSource('terr').setData(dataTerr());
 }
 function ficheLigne(l) {
+  if (l.type === 'route' && typeof ficheItineraire === 'function') return ficheItineraire(l);
   const t = LIGNES[l.type] || LIGNES.autre;
   const act = peutModifier() ? [['MODIFIER', () => formLigne(l)]] : [];
   fiche('<h3>' + esc(l.nom || t.nom) + '</h3><p class="muted small">' + esc(t.nom) + ' · ' + fmtM(lenM(l.coords)) + '</p>' + (l.note ? '<p>' + esc(l.note) + '</p>' : ''), act);
@@ -1144,12 +1150,14 @@ function menuAjout() {
     '<button class="choix" id="a-zone"><i>' + ICO.zone + '</i>Zone d\'essence</button>' +
     '<button class="choix" id="a-ligne"><i>' + ICO.ligne + '</i>Ligne (ruisseau, chemin…)</button>' +
     '<button class="choix" id="a-trace"><i>' + ICO.trace + '</i>Ligne en marchant</button>' +
+    '<button class="choix" id="a-route"><i>' + ICO.ligne + '</i>Itinéraire guidé (enregistrer en roulant)</button>' +
     (owner ? '<button class="choix" id="a-lots"><i>' + ICO.lots + '</i>Choisir nos lots</button>' : '') +
     '</div><div class="note">Touche la carte pour placer les sommets, ou utilise « ICI (GPS) » pour ajouter ta position (moyenne si tu restes immobile).</div>');
   bind('a-point', () => menuTypePoint(null, (k) => { debutOutil('point'); outil.type = k; $('outil-txt').textContent = POINTS[k].nom + ' : touche la carte (ou ICI) pour le placer.'; }));
   bind('a-repere', () => debutOutil('repere'));
   bind('a-zone', () => debutOutil('zone'));
   bind('a-terr', () => debutOutil('terr'));
+  bind('a-route', () => { fermerSheet(); debutEnregistrement(); });
   bind('a-ligne', () => debutOutil('ligne'));
   bind('a-trace', () => debutOutil('trace'));
   bind('a-lots', debutChoixLots);
@@ -1196,8 +1204,8 @@ function menu() {
     '<h4>TERRE</h4><p class="small"><b>' + esc(terre.nom || (terreRow && terreRow.nom) || '') + '</b> · ' + roleTxt + '<br>' + syncTxt + '</p>' +
     '<div class="row"><button class="btn ghost" id="m-terres">MES TERRES</button>' + (owner ? '<button class="btn ghost" id="m-part">PARTAGER</button>' : '') + '<button class="btn ghost" id="m-sync">SYNCHRONISER</button></div>' +
     (owner ? '<div class="row"><button class="btn ghost" id="m-lots">CHOISIR LES LOTS</button><button class="btn ghost" id="m-nom">RENOMMER</button></div>' : '') +
-    '<h4>HORS LIGNE</h4><p class="small">' + (hl ? 'Carte prête hors ligne · ' + esc(hl) : 'Pas encore téléchargée. Fais-le avec le Wi-Fi avant d\'aller en forêt.') + '</p>' +
-    '<button class="btn" id="m-dl">TÉLÉCHARGER LA TERRE HORS LIGNE</button><div class="prog"><div id="m-bar"></div></div><p id="m-txt" class="small muted"></p>' +
+    '<h4>HORS LIGNE <button class="lien" id="m-hl">ce qui fonctionne sans réseau</button></h4><p class="small">' + (hl ? 'Carte prête hors ligne · ' + esc(hl) : 'Pas encore téléchargée. Fais-le avec le Wi-Fi avant d\'aller en forêt.') + '</p>' +
+    '<button class="btn" id="m-dl">TÉLÉCHARGER POUR HORS LIGNE</button><p class="small muted">Terre, territoires de chasse et itinéraires guidés.</p><div class="prog"><div id="m-bar"></div></div><p id="m-txt" class="small muted"></p>' +
     '<h4>CADASTRE</h4><p class="small">' + (cadastre ? (cadastre.features.length + ' lots chargés' + (cadastre.recu ? ' le ' + new Date(cadastre.recu).toLocaleDateString('fr-CA') : '')) : 'Non chargé') +
     (nbRep ? '<br>Recalé sur ' + nbRep + ' repère(s) : décalage de ' + fmtM(dec) : '') + '</p>' +
     (owner ? '<div class="row"><button class="btn ghost" id="m-cad">RECHARGER LE CADASTRE</button>' + (nbRep || dec > 0.05 ? '<button class="btn ghost" id="m-recal0">ANNULER LE RECALAGE</button>' : '') + '</div>' : '') +
@@ -1208,6 +1216,7 @@ function menu() {
     '<div class="row"><button class="btn danger" id="m-out">SE DÉCONNECTER</button></div>' +
     '<p class="small muted" style="margin-top:16px">MonTerritoire · modèle d\'essai · version ' + APP_VERSION + ' · Imagerie © Gouvernement du Québec · Cadastre © Gouvernement du Québec · Fond © OpenFreeMap / OpenStreetMap</p>');
   bind('m-dl', telecharger);
+  bind('m-hl', ecranHorsLigne);
   bind('m-terres', menuTerres);
   bind('m-part', menuPartage);
   bind('m-lots', debutChoixLots);
@@ -1309,6 +1318,7 @@ async function fetchToCache(urls, cacheName, onProg) {
   await Promise.all(Array.from({ length: 6 }, w));
   return { fail, bytes };
 }
+function bboxBuf(c, m) { const lo = c.map((p) => p[0]), la = c.map((p) => p[1]), dy = m / 111320, dx = m / (111320 * Math.cos(la[0] * Math.PI / 180)); return [Math.min(...lo) - dx, Math.min(...la) - dy, Math.max(...lo) + dx, Math.max(...la) + dy]; }
 async function telecharger() {
   if (!navigator.onLine) { toast('Pas de réseau : connecte-toi au Wi-Fi.'); return; }
   const btn = $('m-dl'), bar = $('m-bar'), txt = $('m-txt'); btn.disabled = true;
@@ -1323,6 +1333,14 @@ async function telecharger() {
     ['0-255', '256-511', '8192-8447'].forEach((r) => vect.push(GLYPHS.replace('{fontstack}', encodeURIComponent(FONT)).replace('{range}', r)));
     const sat = tuiles(zoneBbox(1500), 12, 14).concat(tuiles(b1, 15, 18)).map((t) => tileUrl(SAT_TILES, t))
       .concat(tuiles(zoneBbox(1500), 10, 14).map((t) => tileUrl(DEM_TILES, t)));
+    // territoires de chasse et itinéraires guidés (corridor de 800 m de chaque côté)
+    const autres = terre.zones.filter((z) => z.essence === 'territoire').map((z) => ({ b: bboxBuf(z.coords, 1500), sat: true }));
+    terre.lignes.filter((l) => l.type === 'route').forEach((l) => { for (let k = 0; k < l.coords.length; k += 40) autres.push({ b: bboxBuf(l.coords.slice(k, k + 41), 800), sat: false }); });
+    const vus = new Set(vect.concat(sat));
+    autres.forEach((a) => {
+      tuiles(a.b, 11, 14).map((t) => tileUrl(tpl, t)).forEach((u) => { if (!vus.has(u)) { vus.add(u); vect.push(u); } });
+      if (a.sat) tuiles(a.b, 12, 16).map((t) => tileUrl(SAT_TILES, t)).concat(tuiles(a.b, 10, 14).map((t) => tileUrl(DEM_TILES, t))).forEach((u) => { if (!vus.has(u)) { vus.add(u); sat.push(u); } });
+    });
     const n = vect.length + sat.length; let off = 0;
     const prog = (d) => { bar.style.width = Math.round((off + d) / n * 100) + '%'; txt.textContent = (off + d) + ' / ' + n + ' tuiles'; };
     const a = await fetchToCache(vect, TILE_CACHE, prog); off = vect.length;
@@ -1504,6 +1522,7 @@ const TYPES_LIEU = { water: 'Lac / plan d\'eau', lake: 'Lac', reservoir: 'Réser
   municipality: 'Municipalité', house: 'Adresse', residential: 'Rue', road: 'Chemin / rang', track: 'Chemin forestier', unclassified: 'Chemin / rang', tertiary: 'Route', secondary: 'Route', primary: 'Route',
   peak: 'Montagne', locality: 'Lieu-dit', island: 'Île', administrative: 'Municipalité / région' };
 function rechercher(q0 = '') {
+  if (besoinReseau('La recherche')) return;
   sheet('<h2>CHERCHER</h2><p class="small muted">Une adresse, un lac, un rang, une municipalité… ou un numéro de lot.</p>' +
     '<form id="r-form" class="r-form"><input id="r-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="ex. Lac Bouchard, Saint-Michel-des-Saints" value="' + esc(q0) + '"><button class="btn" id="r-go" type="submit">🔎</button></form>' +
     '<div id="r-res"></div>');
@@ -1816,6 +1835,7 @@ async function boot() {
   map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
   map.once('idle', () => { const at = document.querySelector('.maplibregl-ctrl-attrib'); if (at) at.classList.remove('maplibregl-compact-show'); });
   majHud(); setInterval(majHud, 20000);
+  $('st-net').onclick = () => { if (navigator.onLine) synchro(false); else ecranHorsLigne(); };
   $('ln-compass').onclick = enableCompass;
   $('ln-follow').onclick = menuAllerVers;
   $('ln-close').onclick = () => { if (suivi || ptCible) { resetCible(); majLigne(); } else fermerLigne(); };
