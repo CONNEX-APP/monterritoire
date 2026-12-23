@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.7.5-essai';
+const APP_VERSION = '0.7.6-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -1358,6 +1358,9 @@ async function telecharger() {
     // territoires de chasse et itinéraires guidés (corridor de 800 m de chaque côté)
     const autres = terre.zones.filter((z) => z.essence === 'territoire').map((z) => ({ b: bboxBuf(z.coords, 1500), sat: true }));
     terre.lignes.filter((l) => l.type === 'route').forEach((l) => { for (let k = 0; k < l.coords.length; k += 40) autres.push({ b: bboxBuf(l.coords.slice(k, k + 41), 800), sat: false }); });
+    // chemins, sentiers, ruisseaux… et points tracés hors des lots : corridor de 300 m, avec satellite
+    terre.lignes.filter((l) => l.type !== 'route').forEach((l) => { for (let k = 0; k < l.coords.length; k += 20) autres.push({ b: bboxBuf(l.coords.slice(k, k + 21), 300), sat: true }); });
+    terre.points.forEach((p) => autres.push({ b: bboxBuf([p.coord], 300), sat: true }));
     const vus = new Set(vect.concat(sat));
     autres.forEach((a) => {
       tuiles(a.b, 11, 14).map((t) => tileUrl(tpl, t)).forEach((u) => { if (!vus.has(u)) { vus.add(u); vect.push(u); } });
