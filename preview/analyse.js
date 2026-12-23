@@ -4,7 +4,7 @@
    de l'orignal du gouvernement du Québec (nourriture, abri, entremêlement, eau).
    Résultat = potentiel d'habitat, pas une garantie de présence. */
 
-const ANA = { actif: null };
+const ANA = { actif: null, cache: {}, choixDepart: null };
 const AN_MOD = 'Analyse de chasse';
 const ANNEE = new Date().getFullYear();
 const ORIG_OUVERTURE = /^(CT|CPR|CPRS|CRS|CRB|CBA|CBT|CPT|CHT|BR|BRD|ES|ESI|CEF|CDV|CPH|CS|RPS|DLD)$/;
@@ -24,11 +24,13 @@ function notePeuplement(p) {
   else if (tc === 'F') { nour = age === '10' ? 0.9 : ['30', 'JIN', 'JIR'].includes(age) ? 0.7 : 0.45; abri = 0.15; pourquoi = 'Feuillus' + (age === '10' ? ' jeunes' : ''); }
   else if (tc === 'M') { nour = age === '10' ? 0.85 : ['30', 'JIN', 'JIR'].includes(age) ? 0.65 : 0.4; abri = h && h <= 4 ? 0.6 : 0.35; pourquoi = 'Peuplement mélangé' + (age === '10' ? ' jeune' : ''); }
   else if (tc === 'R') { nour = age === '10' ? 0.45 : 0.12; abri = h && h <= 4 ? 1 : 0.55; pourquoi = 'Résineux' + (h && h <= 3 ? ' matures' : ''); }
+  else if (!tc && !p.origine) return { nour: 0.15, abri: 0, eau: (+p.cl_drai || 0) >= 50 ? 0.5 : 0, humain: 0.3, pourquoi: 'Non forestier (champ, friche ou autre)' };
   else return null;
   if (/BB|BJ|PE|PT|FI|ER|FX|BP/.test(ess)) nour = Math.min(1, nour + 0.1);
   if (/SB/.test(ess)) abri = Math.min(1, abri + 0.15); // sapin : abri d'hiver
   if (anP && ANNEE - anP <= 15 && p.perturb) { nour = Math.min(1, nour + 0.2); pourquoi += ', coupe partielle de ' + (ANNEE - anP) + ' ans'; }
-  return { nour, abri: abri * dens, eau: 0, humain: 0, pourquoi };
+  const drai = +p.cl_drai || 0; // classes 50-60 : mal drainé (humide)
+  return { nour, abri: abri * dens, eau: drai >= 50 ? 0.5 : 0, humain: 0, pourquoi: pourquoi + (drai >= 50 ? ', sol humide' : '') };
 }
 const NON_FOR = {
   EAU: { nour: 0, abri: 0, eau: 1, humain: 0, pourquoi: 'Eau' },
@@ -115,16 +117,19 @@ async function analyserTerritoire(z) {
   G.ij = (ll) => [Math.floor((ll[0] - G.w) * mLon / cell), Math.floor((G.n - ll[1]) * mLat / cell)];
   attente('Analyse du territoire…', 'Carte écoforestière, relief et vent');
   try {
+    const cle = [G.w, G.s, G.e, G.n].map((v) => v.toFixed(4)).join(','), c0 = ANA.cache[z.id];
     const [rep, relief, vent] = await Promise.all([
-      sb.functions.invoke('ecofor', { body: { bbox: [G.w, G.s, G.e, G.n] } }),
-      reliefGrille(G), ventPrevu(centre(zc))]);
+      c0 && c0.cle === cle ? { data: c0.data } : sb.functions.invoke('ecofor', { body: { bbox: [G.w, G.s, G.e, G.n] } }),
+      c0 && c0.cle === cle ? c0.relief : reliefGrille(G), ventPrevu(centre(zc))]);
     if (rep.error || !rep.data || rep.data.error) throw new Error((rep.data && rep.data.error) || (rep.error && rep.error.message) || 'Service indisponible');
+    ANA.cache[z.id] = { cle, data: rep.data, relief };
     const res = calculer(z, G, rep.data, relief, vent, dep);
     store.set('analyse.' + z.id, res);
     fermerAttente(); afficherAnalyse(res);
   } catch (e) { fermerAttente(); toast('Analyse impossible : ' + e.message, 5000); }
 }
 function departAnalyse(z) {
+  const choisi = store.get('depart.analyse.' + z.id); if (choisi) return { ll: choisi, nom: 'Mon départ' };
   const st = terre.points.filter((p) => p.type === 'stationnement');
   const c = centre(ferme(z.coords));
   if (st.length) { const p = st.sort((a, b) => dist(a.coord, c) - dist(b.coord, c))[0]; return { ll: p.coord, nom: p.nom || 'Stationnement' }; }
@@ -251,11 +256,11 @@ function afficherAnalyse(res) {
   fiche('<h3><span class="h-ic">' + ICO.terr + '</span>ANALYSE ORIGNAL · ' + esc(res.nom) + '</h3>' +
     '<div class="legende-chaleur"><span>faible</span><i></i><span>zone chaude</span></div>' +
     (v ? '<p class="small"><b>Vent prévu</b> ' + esc(v.quand) + ' : du ' + dir8(v.de) + ' (' + Math.round(v.de) + '°), ' + v.kmh + ' km/h. Les postes sont placés sous le vent des zones.</p>' : '<p class="small muted">Vent indisponible : postes et trajets non calculés.</p>') +
-    (res.depart ? '' : '<p class="small muted">Ajoute un point « Stationnement / VTT » (ou ouvre l\'analyse sur place) pour obtenir les trajets.</p>') +
+    (res.depart ? '<p class="small">Trajets depuis « ' + esc(res.depart.nom) + ' ».</p>' : '<p class="small" style="color:#E8893A">Place ton point de départ (où tu stationnes) pour obtenir les trajets.</p>') +
     '<div class="ana-liste">' + (res.spots.length ? res.spots.map((s) => '<div class="item" data-n="' + s.n + '"><span class="ana-no">' + s.n + '</span><div class="t"><b>Zone chaude ' + s.n + ' · ' + s.note + '/100</b><span>' + esc(s.raisons.slice(0, 2).join(' · ')) + '</span></div></div>').join('') : '<p class="muted small">Aucune zone forte dans ce territoire.</p>') + '</div>' +
     (res.couvert < 0.6 ? '<p class="small" style="color:#E8893A">Données forestières incomplètes pour ' + Math.round((1 - res.couvert) * 100) + ' % du secteur : résultat moins fiable.</p>' : '') +
     '<p class="small muted">Potentiel d\'habitat calculé avec la carte écoforestière du MRNF (CC-BY 4.0), le relief et la météo. Ce n\'est pas une garantie de présence. Analyse du ' + new Date(res.date).toLocaleDateString('fr-CA') + '.</p>',
-    [['EFFACER', () => { effacerAnalyse(); fermerFiche(); }, 'ghost']]);
+    [[res.depart ? 'CHANGER MON DÉPART' : 'PLACER MON DÉPART', () => { ANA.choixDepart = res.id; fermerFiche(); toast('Touche la carte à l\'endroit où tu stationnes (camion, VTT).', 5000); }], ['EFFACER', () => { effacerAnalyse(); fermerFiche(); }, 'ghost']]);
   $('fiche').querySelectorAll('.ana-liste .item').forEach((it) => { it.onclick = () => ficheSpot(res, res.spots[+it.dataset.n - 1]); });
 }
 function ficheSpot(res, s) {
@@ -302,3 +307,9 @@ function ecranModule(ok) {
 }
 function attente(t, s) { let el = $('attente'); if (!el) { el = document.createElement('div'); el.id = 'attente'; document.body.appendChild(el); } el.innerHTML = '<div class="att-box"><div class="att-rond"></div><b>' + esc(t) + '</b><span>' + esc(s || '') + '</span></div>'; el.hidden = false; }
 function fermerAttente() { const el = $('attente'); if (el) el.hidden = true; }
+
+function departChoisi(ll) { // appelé par la carte quand on place son départ
+  const id = ANA.choixDepart; ANA.choixDepart = null;
+  const z = terre.zones.find((x) => x.id === id); if (!z) return;
+  store.set('depart.analyse.' + id, ll); analyserTerritoire(z);
+}

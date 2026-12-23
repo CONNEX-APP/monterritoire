@@ -563,6 +563,7 @@ function initMap() {
 function onMapClick(e) {
   const ll = [e.lngLat.lng, e.lngLat.lat];
   if (outil) { ajoutSommet(ll); return; }
+  if (typeof ANA !== 'undefined' && ANA.choixDepart) { departChoisi(ll); return; }
   if ($('ligne') && !$('ligne').hidden) { choisirCibleCarte(e.point, ll); return; }
   if (pickLots) { const f = map.queryRenderedFeatures(e.point, { layers: ['lots-fill', 'lots-ligne'] })[0]; if (f) toggleLot(f.properties.lot); else identifierBail(e.point, ll); return; }
   const lg = map.queryRenderedFeatures([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: Object.keys(LIGNES).map((k) => 'ligne-' + k) })[0];
