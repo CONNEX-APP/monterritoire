@@ -171,3 +171,29 @@ function ecranHorsLigne() {
     (store.get('dirty') ? '<p class="small" style="color:#E8893A">Des changements attendent le réseau : ils partiront tout seuls.</p>' : ''));
 }
 function besoinReseau(quoi) { if (navigator.onLine) return false; toast((quoi || 'Cette fonction') + ' a besoin du réseau. Touche « HORS LIGNE » en haut pour voir ce qui fonctionne.', 4500); return true; }
+
+/* ---------- Onglet GUIDAGE (bas de l'écran) ---------- */
+function menuGuidage() {
+  const its = itineraires().slice().sort((a, b) => (pos ? dist(pos, a.coords[0]) - dist(pos, b.coords[0]) : 0));
+  const enCours = IT.nav ? '<div class="item g-actif" data-x="stop"><span class="ic">' + ICO.ligne + '</span><div class="t"><b>Guidage en cours : ' + esc(IT.nav.l.nom || 'Itinéraire') + '</b><span>Toucher pour arrêter</span></div></div>' : '';
+  const rec = IT.rec ? '<div class="item g-actif" data-x="finrec"><span class="ic">' + ICO.ligne + '</span><div class="t"><b>Enregistrement en cours</b><span>Toucher pour terminer et sauvegarder</span></div></div>' : '';
+  const liste = its.map((l) => '<div class="g-it"><div class="t" data-fiche="' + l.id + '"><b>' + esc(l.nom || 'Itinéraire') + '</b><span>' + fmtKm(lenM(l.coords)) + ' · ' + (l.reperes || []).length + ' repère(s)' + (l.depart || l.arrivee ? ' · ' + esc(l.depart || '?') + ' → ' + esc(l.arrivee || '?') : '') + (pos ? ' · départ à ' + fmtM(dist(pos, l.coords[0])) : '') + '</span></div>' +
+    '<div class="row"><button class="btn" data-go="' + l.id + '">ALLER ›</button><button class="btn ghost" data-inv="' + l.id + '">‹ RETOUR</button></div></div>').join('');
+  sheet('<h2>GUIDAGE</h2>' + enCours + rec +
+    '<h4>MES ITINÉRAIRES</h4>' + (liste || '<p class="muted small">Aucun itinéraire. Enregistre la route une première fois en roulant, avec tes repères (« à gauche au KM 16 »). Ensuite, toi et tes invités êtes guidés, même sans réseau.</p>') +
+    (IT.rec ? '' : '<button class="btn wide" id="g-rec">+ ENREGISTRER UN ITINÉRAIRE</button>') +
+    '<h4>À PIED</h4><div class="item" data-x="pied"><span class="ic">' + ICO.point + '</span><div class="t"><b>Aller vers un point, une ligne, une cache…</b><span>Boussole et flèche · peut suivre tes chemins</span></div></div>' +
+    '<p class="small muted">' + (store.get('horsLigne') ? 'Carte hors ligne téléchargée le ' + esc(store.get('horsLigne')) + ' : le guidage fonctionne sans réseau.' : 'Avant de partir : MENU → Télécharger la carte hors ligne.') + '</p>');
+  const S = $('sheet');
+  if ($('g-rec')) $('g-rec').onclick = () => { fermerSheet(); debutEnregistrement(); };
+  const trouve = (id) => terre.lignes.find((x) => x.id === id);
+  S.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => demarrerGuidage(trouve(b.dataset.go), false); });
+  S.querySelectorAll('[data-inv]').forEach((b) => { b.onclick = () => demarrerGuidage(trouve(b.dataset.inv), true); });
+  S.querySelectorAll('[data-fiche]').forEach((t) => { t.onclick = () => { fermerSheet(); ficheItineraire(trouve(t.dataset.fiche)); }; });
+  S.querySelectorAll('.item').forEach((it) => { it.onclick = () => {
+    const x = it.dataset.x; fermerSheet();
+    if (x === 'stop') arreterGuidage();
+    if (x === 'finrec') finEnregistrement();
+    if (x === 'pied') { ouvrirLigne(); if (!$('ligne').hidden) menuAllerVers(); }
+  }; });
+}

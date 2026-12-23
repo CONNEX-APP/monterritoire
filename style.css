@@ -254,3 +254,15 @@ button.lien { background: none; border: 0; color: #E8893A; font: inherit; font-s
 .ff .btn { width: 100%; } .ok-txt { color: #9BC26B; font-weight: 700; }
 .choix.verrou { opacity: .55; position: relative; } .choix.verrou::after { content: '🔒'; position: absolute; top: 6px; right: 8px; font-size: 12px; }
 #inv-txt { width: 100%; font-size: 13px; }
+/* 0.7.3 — groupes repliables (ALLER À) et onglet GUIDAGE */
+details.grp{border-top:1px solid rgba(226,210,155,.15);margin:4px 0}
+details.grp>summary{list-style:none;cursor:pointer;padding:12px 2px;font:700 13px/1 inherit;letter-spacing:.12em;color:#E2D29B;display:flex;align-items:center;gap:8px}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp>summary::after{content:'›';margin-left:auto;font-size:20px;transition:transform .2s}
+details.grp[open]>summary::after{transform:rotate(90deg)}
+details.grp .n{background:rgba(226,210,155,.15);border-radius:10px;padding:2px 8px;font-size:11px;letter-spacing:0}
+.g-it{border:1px solid rgba(226,210,155,.2);border-radius:10px;padding:10px;margin:8px 0}
+.g-it .t{cursor:pointer;margin-bottom:8px}.g-it .t b{display:block}.g-it .t span{font-size:12px;opacity:.7}
+.g-it .row{display:flex;gap:8px}.g-it .row .btn{flex:1}
+.item.g-actif{border:1px solid #FFC83D;border-radius:10px}
+.btn.wide{width:100%;margin:6px 0}

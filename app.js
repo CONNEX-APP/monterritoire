@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.7.2-essai';
+const APP_VERSION = '0.7.3-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -596,21 +596,7 @@ function menuAffichage() {
 }
 
 /* ---------- Aller à ---------- */
-function menuAllerA() {
-  const terrs = terre.zones.filter(estTerr);
-  sheet('<h2>ALLER À</h2>' +
-    '<div class="item" data-x="gps"><span class="ic">' + ICO.repere + '</span><div class="t"><b>Ma position (GPS)</b><span>' + (follow ? 'Suivi actif · toucher pour arrêter' : 'La carte me suit') + '</span></div></div>' +
-    '<div class="item" data-x="terre"><span class="ic">' + ICO.lots + '</span><div class="t"><b>' + esc(terre.nom || 'Ma terre') + '</b><span>Voir toute la terre</span></div></div>' +
-    terrs.map((z) => '<div class="item" data-z="' + z.id + '"><span class="ic">' + ICO.terr + '</span><div class="t"><b>' + esc(z.nom || 'Territoire de chasse') + '</b><span>Territoire de chasse · ' + fmtHa(areaM2(ferme(z.coords))) + '</span></div></div>').join('') +
-    (typeof ANA !== 'undefined' && ANA.actif ? '<div class="item" data-x="ana"><span class="ic">' + ICO.terr + '</span><div class="t"><b>Analyse en cours</b><span>' + esc(ANA.actif.nom) + '</span></div></div>' : ''));
-  $('sheet').querySelectorAll('.item').forEach((it) => { it.onclick = () => {
-    fermerSheet(); const d = it.dataset;
-    if (d.x === 'gps') { follow = !follow; $('b-aller').classList.toggle('on', follow); startGps(); if (follow && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 16.5) }); else if (follow) toast('Recherche du GPS…'); }
-    if (d.x === 'terre') fitZone();
-    if (d.x === 'ana') afficherAnalyse(ANA.actif);
-    if (d.z) { const z = terre.zones.find((x) => x.id === d.z); if (z) { zoomSur(z.coords); ficheTerr(z); } }
-  }; });
-}
+function menuAllerA() { menuListe(); }
 
 /* ---------- Peuplements du gouvernement (carte écoforestière, par le relais ecofor) ---------- */
 const GOUV = { cases: {}, feats: new Map() };
@@ -1192,21 +1178,28 @@ function menuListe() {
     return '<div class="item" data-z="' + z.id + '"><span class="sw" style="background:' + e.c + '"></span><div class="t"><b>' + esc(z.nom || e.nom) + '</b><span>' + esc(e.nom) + ' · ' + fmtHa(areaM2(ferme(z.coords))) + '</span></div></div>'; }).join('');
   const pts = terre.points.filter(visible).map((p) => { const t = POINTS[p.type] || POINTS.autre;
     return '<div class="item" data-p="' + p.id + '"><span class="ic">' + t.i + '</span><div class="t"><b>' + esc(p.nom || t.nom) + '</b><span>' + esc(t.nom) + (pos ? ' · ' + fmtM(dist(pos, p.coord)) : '') + '</span></div></div>'; }).join('');
-  const lg = terre.lignes.map((l) => { const t = LIGNES[l.type] || LIGNES.autre;
+  const lg = terre.lignes.filter((l) => l.type !== 'route').map((l) => { const t = LIGNES[l.type] || LIGNES.autre;
     return '<div class="item" data-l="' + l.id + '"><span class="sw" style="background:' + t.c + '"></span><div class="t"><b>' + esc(l.nom || t.nom) + '</b><span>' + esc(t.nom) + ' · ' + fmtM(lenM(l.coords)) + '</span></div></div>'; }).join('');
   // superficie par essence
   const parEss = {}; terre.zones.filter((z) => !estTerr(z)).forEach((z) => { parEss[z.essence] = (parEss[z.essence] || 0) + areaM2(ferme(z.coords)); });
   const totLots = rings.length && terre.lots.length ? rings.reduce((s, r) => s + areaM2(r.ll), 0) : 0;
-  sheet('<h2>LA TERRE</h2>' + (totLots ? '<p class="muted">Superficie des lots choisis : <b style="color:#FFE14D">' + fmtHa(totLots) + '</b></p>' : '') +
-    '<h4>LOTS</h4>' + (lots || '<p class="muted small">Aucun lot choisi' + (owner ? ' — AJOUTER → Choisir nos lots.' : '.') + '</p>') +
-    '<h4>TERRITOIRES DE CHASSE</h4>' + (rings.length ? '<div class="item" data-terre="1"><span class="ic">' + ICO.lots + '</span><div class="t"><b>' + esc(terre.nom || 'Ma terre') + '</b><span>Tes lots · ' + fmtHa(rings.reduce((s, r) => s + areaM2(r.ll), 0)) + ' · toucher pour analyser la chasse</span></div></div>' : '') + (terrs || (rings.length ? '' : '<p class="muted small">Aucun.</p>')) +
-    '<h4>ESSENCES</h4>' + (Object.keys(parEss).length ? '<p class="small">' + Object.entries(parEss).map(([k, a]) => '<span class="sw" style="display:inline-block;vertical-align:middle;background:' + (ESSENCES[k] || ESSENCES.autre).c + '"></span> ' + esc((ESSENCES[k] || ESSENCES.autre).nom) + ' : ' + fmtHa(a)).join('<br>') + '</p>' : '') + (zones || '<p class="muted small">Aucune zone.</p>') +
-    '<h4>POINTS</h4>' + (pts || '<p class="muted small">Aucun point.</p>') +
-    '<h4>LIGNES</h4>' + (lg || '<p class="muted small">Aucune ligne.</p>'));
+  const grp = (id, titre, n, html, ouvert) => '<details class="grp" data-g="' + id + '"' + ((store.get('grp.' + id) ?? ouvert) ? ' open' : '') + '><summary>' + titre + (n != null ? ' <span class="n">' + n + '</span>' : '') + '</summary>' + html + '</details>';
+  const nT = terre.zones.filter(estTerr).length + (rings.length ? 1 : 0);
+  sheet('<h2>ALLER À</h2>' +
+    '<div class="item" data-x="gps"><span class="ic">' + ICO.repere + '</span><div class="t"><b>Ma position (GPS)</b><span>' + (follow ? 'Suivi actif · toucher pour arrêter' : 'La carte me suit') + '</span></div></div>' +
+    (typeof ANA !== 'undefined' && ANA.actif ? '<div class="item" data-x="ana"><span class="ic">' + ICO.terr + '</span><div class="t"><b>Analyse en cours</b><span>' + esc(ANA.actif.nom) + '</span></div></div>' : '') +
+    grp('terr', 'TERRE ET TERRITOIRES', nT, (rings.length ? '<div class="item" data-terre="1"><span class="ic">' + ICO.lots + '</span><div class="t"><b>' + esc(terre.nom || 'Ma terre') + '</b><span>Tes lots · ' + fmtHa(rings.reduce((s, r) => s + areaM2(r.ll), 0)) + ' · analyse de chasse possible</span></div></div>' : '') + (terrs || (rings.length ? '' : '<p class="muted small">Aucun.</p>')), true) +
+    grp('lots', 'LOTS', terre.lots.length + terre.voisins.length, (totLots ? '<p class="muted small">Superficie des lots choisis : <b style="color:#FFE14D">' + fmtHa(totLots) + '</b></p>' : '') + (lots || '<p class="muted small">Aucun lot choisi' + (owner ? ' — MARQUER → Choisir nos lots.' : '.') + '</p>'), false) +
+    grp('zones', 'ZONES ET ESSENCES', terre.zones.filter((z) => !estTerr(z)).length, (Object.keys(parEss).length ? '<p class="small">' + Object.entries(parEss).map(([k, a]) => '<span class="sw" style="display:inline-block;vertical-align:middle;background:' + (ESSENCES[k] || ESSENCES.autre).c + '"></span> ' + esc((ESSENCES[k] || ESSENCES.autre).nom) + ' : ' + fmtHa(a)).join('<br>') + '</p>' : '') + (zones || '<p class="muted small">Aucune zone.</p>'), false) +
+    grp('pts', 'POINTS', terre.points.length, pts || '<p class="muted small">Aucun point.</p>', false) +
+    grp('lg', 'LIGNES ET CHEMINS', terre.lignes.filter((l) => l.type !== 'route').length, lg || '<p class="muted small">Aucune ligne.</p>', false));
+  $('sheet').querySelectorAll('details.grp').forEach((d) => { d.ontoggle = () => store.set('grp.' + d.dataset.g, d.open); });
   $('sheet').querySelectorAll('.item').forEach((it) => {
     it.onclick = () => {
       fermerSheet();
       const d = it.dataset;
+      if (d.x === 'gps') { follow = !follow; $('b-aller').classList.toggle('on', follow); startGps(); if (follow && pos) map.easeTo({ center: pos, zoom: Math.max(map.getZoom(), 16.5) }); else if (follow) toast('Recherche du GPS…'); }
+      if (d.x === 'ana') afficherAnalyse(ANA.actif);
       if (d.lot) { const r = rings.find((x) => x.lot === d.lot); if (r) zoomSur(r.ll); ficheLot(d.lot); }
       if (d.terre) { fitZone(); ficheTerre(); }
       if (d.z) { const z = terre.zones.find((x) => x.id === d.z); zoomSur(z.coords); ficheZone(z); }
@@ -1875,7 +1868,7 @@ async function boot() {
   $('sheet-bg').onclick = fermerSheet;
   $('sheet').addEventListener('click', (e) => { if (e.target && e.target.id === 'ab-x') menu(); });
   document.querySelectorAll('.tab').forEach((t) => {
-    t.onclick = () => ({ ligne: ouvrirLigne, ajout: menuAjout, liste: menuListe, menu })[t.dataset.act]();
+    t.onclick = () => ({ ligne: ouvrirLigne, ajout: menuAjout, guidage: menuGuidage, menu })[t.dataset.act]();
   });
   window.addEventListener('online', async () => { refreshStatus(); if (!cadastre && zone && await loadCadastre(true)) { buildRings(); renderData(); } synchro(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') synchro(); });
