@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.2.5-essai';
+const APP_VERSION = '0.2.6-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -965,6 +965,10 @@ function ecranConnexion(msg) {
     if (error) toast('Connexion impossible : ' + error.message, 4000);
   });
 }
+function compteGarde() {
+  try { const t = JSON.parse(localStorage.getItem('sb-jrjjtoysguiffalahudq-auth-token') || 'null'); if (t && t.user && t.user.id) return t.user; } catch (e) {}
+  return store.get('dernierUser');
+}
 async function deconnexion() {
   if (Object.keys(store.get('envoye', {})).length && store.get('dirty') && !confirm('Des changements ne sont pas encore envoyés. Te déconnecter quand même ?')) return;
   await sb.auth.signOut().catch(() => {});
@@ -985,7 +989,8 @@ async function chargerMesTerres() {
 async function roleSur(t) {
   if (t.owner_id === user.id) return 'proprio';
   if (!navigator.onLine) return store.get('role.' + t.id, 'lecteur');
-  const { data } = await sb.from('membres').select('role').eq('terre_id', t.id).eq('email', (user.email || '').toLowerCase()).maybeSingle();
+  const { data, error } = await sb.from('membres').select('role').eq('terre_id', t.id).eq('email', (user.email || '').toLowerCase()).maybeSingle();
+  if (error) return store.get('role.' + t.id, 'lecteur');
   const r = data ? data.role : 'lecteur'; store.set('role.' + t.id, r); return r;
 }
 async function nouvelleTerre() {
@@ -1363,10 +1368,16 @@ caleHauteur();
 async function boot() {
   registerSW();
   // session (gardée sur l'appareil : fonctionne hors ligne après la 1re connexion)
-  const { data: { session } } = await sb.auth.getSession();
+  let session = null;
+  if (navigator.onLine) {
+    try { session = (await Promise.race([sb.auth.getSession(), new Promise((r) => setTimeout(() => r({ data: { session: null } }), 6000))])).data.session; } catch (e) {}
+  }
   if (location.search.includes('code=') || location.hash.includes('access_token')) history.replaceState(null, '', location.pathname);
+  // Hors ligne : le jeton expire après 1 h et ne peut pas être renouvelé sans réseau.
+  // On garde quand même l'accès à la carte avec le compte gardé sur l'appareil; la synchro reprendra au retour du réseau.
+  if (!session) { const u = compteGarde(); if (u && (!navigator.onLine || store.get('dernierUser'))) session = { user: u }; }
   if (!session) { ecranConnexion(); return; }
-  user = session.user; $('login').hidden = true;
+  user = session.user; store.set('dernierUser', { id: user.id, email: user.email }); $('login').hidden = true;
   sb.auth.onAuthStateChange((ev, ses) => { if (ev === 'SIGNED_OUT') location.reload(); if (ses) user = ses.user; });
   await chargerMesTerres();
   terreId = store.get('terreActive');
