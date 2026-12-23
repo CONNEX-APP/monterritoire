@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.7.0-essai';
+const APP_VERSION = '0.7.1-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -233,7 +233,7 @@ function versLigne(kind, o) {
   const props = { note: o.note || '' };
   if (kind === 'point') { props.vis = o.vis || 'tous'; if (o.coin) props.coin = o.coin; props.recaler = !!o.recaler; }
   if (kind === 'ligne' && o.type === 'route') { props.reperes = o.reperes || []; props.depart = o.depart || ''; props.arrivee = o.arrivee || ''; }
-  if (kind === 'zone' && o.essence === 'territoire') { props.partage = !!o.partage; if (o.contact) props.contact = o.contact; props.especes = o.especes || []; }
+  if (kind === 'zone' && o.essence === 'territoire') { props.partage = !!o.partage; if (o.contact) props.contact = o.contact; props.especes = o.especes || []; if (o.lot) props.lot = o.lot; }
   return { id: o.id, terre_id: terreId, type: kind, nom: o.nom || null,
     categorie: kind === 'zone' ? o.essence : o.type, geom: kind === 'point' ? o.coord : o.coords, props, supprime: false };
 }
@@ -241,7 +241,7 @@ function versLigne(kind, o) {
 function deLigne(r) {
   const p = r.props || {}, base = { id: r.id, nom: r.nom || '', note: p.note || '', maj: r.updated_at, auteur: r.cree_par };
   if (r.type === 'point') return ['points', Object.assign(base, { type: r.categorie, coord: r.geom, vis: p.vis || 'tous', coin: p.coin, recaler: !!p.recaler })];
-  if (r.type === 'zone') return ['zones', Object.assign(base, { essence: r.categorie, coords: r.geom }, r.categorie === 'territoire' ? { partage: !!p.partage, contact: p.contact || null, especes: p.especes || [] } : {})];
+  if (r.type === 'zone') return ['zones', Object.assign(base, { essence: r.categorie, coords: r.geom }, r.categorie === 'territoire' ? { partage: !!p.partage, contact: p.contact || null, especes: p.especes || [], lot: p.lot || undefined } : {})];
   return ['lignes', Object.assign(base, { type: r.categorie, coords: r.geom }, r.categorie === 'route' ? { reperes: p.reperes || [], depart: p.depart || '', arrivee: p.arrivee || '' } : {})];
 }
 const KINDS = { points: 'point', zones: 'zone', lignes: 'ligne' };
@@ -1039,6 +1039,24 @@ function fiche(html, actions) {
   });
 }
 function distIci(ll) { return pos ? ' · à ' + fmtM(dist(pos, ll)) + ' (' + dirLong(bearing(pos, ll)) + ')' : ''; }
+function menuAnalyseTerre(lot) {
+  const n = new Set(rings.map((r) => r.lot)).size;
+  if (n <= 1 || !lot) return analyserTerritoire(lot ? territoireDuLot(lot) : terreCommeTerritoire());
+  sheet('<h2>ANALYSER LA CHASSE</h2><div class="item" data-x="terre"><span class="ic">' + ICO.lots + '</span><div class="t"><b>Toute ma terre</b><span>' + n + ' lots · ' + fmtHa(rings.reduce((s, r) => s + areaM2(r.ll), 0)) + '</span></div></div>' +
+    '<div class="item" data-x="lot"><span class="ic">' + ICO.lots + '</span><div class="t"><b>Seulement le lot ' + esc(lot) + '</b></div></div>');
+  $('sheet').querySelectorAll('.item').forEach((it) => { it.onclick = () => { fermerSheet(); analyserTerritoire(it.dataset.x === 'terre' ? terreCommeTerritoire() : territoireDuLot(lot)); }; });
+}
+function ficheTerre() { // la terre (tous les lots) vue comme un territoire de chasse
+  const n = new Set(rings.map((r) => r.lot)).size, act = [[(aAnalyse() ? '' : '🔒 ') + 'ANALYSER LA CHASSE', () => analyserTerritoire(terreCommeTerritoire())]];
+  const der = store.get('analyse.terre-' + terreId); if (der) act.push(['DERNIÈRE ANALYSE', () => afficherAnalyse(der), 'ghost']);
+  fiche('<h3><span class="h-ic">' + ICO.lots + '</span>' + esc(terre.nom || 'Ma terre') + '</h3><p class="muted small">' + n + ' lot(s) · ' + fmtHa(rings.reduce((s, r) => s + areaM2(r.ll), 0)) + '</p><p class="small">Ta terre sert aussi de territoire de chasse : analyse, postes, caches et promenade. Pour y inscrire les espèces chassées ou la partager entre chasseurs, touche un lot → TERRITOIRE DE CHASSE.</p>', act);
+}
+function lotEnTerritoire(lot) { // un lot devient aussi un territoire de chasse (espèces, partage entre chasseurs)
+  if (!exiger('base', 'Faire de ton lot un territoire de chasse')) return;
+  const deja = terre.zones.find((z) => estTerr(z) && z.lot === lot); if (deja) return ficheTerr(deja);
+  const r = rings.filter((x) => x.lot === lot).sort((a, b) => areaM2(b.ll) - areaM2(a.ll))[0]; if (!r) return;
+  formTerr({ id: null, essence: 'territoire', coords: r.ll.slice(0, -1), nom: 'Lot ' + lot, lot });
+}
 function ficheLot(lot, ll) {
   const f = lotFeatures(true).filter((x) => x.properties.lot === lot);
   const a = f.reduce((s, x) => s + (x.geometry.type === 'Polygon' ? [x.geometry.coordinates] : x.geometry.coordinates).reduce((t, p) => t + areaM2(p[0]), 0), 0);
@@ -1046,6 +1064,10 @@ function ficheLot(lot, ll) {
   const act = [];
   if (owner) act.push([choisi ? 'RETIRER DE NOTRE TERRE' : 'AJOUTER À NOTRE TERRE', () => { toggleLot(lot); ficheLot(lot, ll); }, choisi ? 'ghost' : '']);
   if (owner && !choisi) act.push([voisin ? 'RETIRER DES VOISINS' : 'MARQUER VOISIN', () => { const i = terre.voisins.indexOf(lot); if (i >= 0) terre.voisins.splice(i, 1); else terre.voisins.push(lot); toucherMeta(); saveTerre(); ficheLot(lot, ll); }, 'ghost']);
+  if (choisi && rings.length) {
+    act.push([(aAnalyse() ? '' : '🔒 ') + 'ANALYSER LA CHASSE', () => menuAnalyseTerre(lot)]);
+    if (peutModifier()) act.push(['TERRITOIRE DE CHASSE', () => lotEnTerritoire(lot), 'ghost']);
+  }
   const bail = (terre.baux || []).find((b) => b.lot === lot);
   fiche('<h3>' + (bail ? '<span class="h-ic">' + ICO.bail + '</span>' + esc(bail.desc || 'Bail') : 'Lot ' + esc(lot)) + '</h3><p class="muted">' + (choisi ? 'Fait partie de la terre' : voisin ? 'Terre voisine' : 'Lot voisin') + ' · ' + fmtHa(a) + '</p>' +
     (bail ? '<p class="small muted">' + (bail.trace ? 'Limites tracées par toi à partir du plan du bail.' : 'Contour publié par le gouvernement.') + ' Seul un arpenteur-géomètre fixe la limite.</p>'
@@ -1097,7 +1119,7 @@ function formTerr(z) {
   bind('f-x', fermerSheet);
   bind('f-del', () => { if (confirm('Supprimer ce territoire ?')) { supprimer('zones', z.id); partagerTerr({ id: z.id, partage: false }); saveTerre(); fermerSheet(); fermerFiche(); } });
   bind('f-ok', () => {
-    const o = neuf ? { id: uid(), coords: z.coords, essence: 'territoire' } : terre.zones.find((x) => x.id === z.id);
+    const o = neuf ? Object.assign({ id: uid(), coords: z.coords, essence: 'territoire' }, z.lot ? { lot: z.lot } : {}) : terre.zones.find((x) => x.id === z.id);
     o.nom = $('f-nom').value.trim(); o.note = $('f-note').value.trim(); o.partage = $('f-part').checked;
     o.especes = [...$('f-esp').querySelectorAll('.chip.on')].map((b) => b.dataset.k);
     o.contact = o.partage ? { nom: $('f-cnom').value.trim(), tel: $('f-ctel').value.trim(), courriel: $('f-cmail').value.trim() } : null;
@@ -1177,7 +1199,7 @@ function menuListe() {
   const totLots = rings.length && terre.lots.length ? rings.reduce((s, r) => s + areaM2(r.ll), 0) : 0;
   sheet('<h2>LA TERRE</h2>' + (totLots ? '<p class="muted">Superficie des lots choisis : <b style="color:#FFE14D">' + fmtHa(totLots) + '</b></p>' : '') +
     '<h4>LOTS</h4>' + (lots || '<p class="muted small">Aucun lot choisi' + (owner ? ' — AJOUTER → Choisir nos lots.' : '.') + '</p>') +
-    (terrs ? '<h4>TERRITOIRES DE CHASSE</h4>' + terrs : '') +
+    '<h4>TERRITOIRES DE CHASSE</h4>' + (rings.length ? '<div class="item" data-terre="1"><span class="ic">' + ICO.lots + '</span><div class="t"><b>' + esc(terre.nom || 'Ma terre') + '</b><span>Tes lots · ' + fmtHa(rings.reduce((s, r) => s + areaM2(r.ll), 0)) + ' · toucher pour analyser la chasse</span></div></div>' : '') + (terrs || (rings.length ? '' : '<p class="muted small">Aucun.</p>')) +
     '<h4>ESSENCES</h4>' + (Object.keys(parEss).length ? '<p class="small">' + Object.entries(parEss).map(([k, a]) => '<span class="sw" style="display:inline-block;vertical-align:middle;background:' + (ESSENCES[k] || ESSENCES.autre).c + '"></span> ' + esc((ESSENCES[k] || ESSENCES.autre).nom) + ' : ' + fmtHa(a)).join('<br>') + '</p>' : '') + (zones || '<p class="muted small">Aucune zone.</p>') +
     '<h4>POINTS</h4>' + (pts || '<p class="muted small">Aucun point.</p>') +
     '<h4>LIGNES</h4>' + (lg || '<p class="muted small">Aucune ligne.</p>'));
@@ -1186,6 +1208,7 @@ function menuListe() {
       fermerSheet();
       const d = it.dataset;
       if (d.lot) { const r = rings.find((x) => x.lot === d.lot); if (r) zoomSur(r.ll); ficheLot(d.lot); }
+      if (d.terre) { fitZone(); ficheTerre(); }
       if (d.z) { const z = terre.zones.find((x) => x.id === d.z); zoomSur(z.coords); ficheZone(z); }
       if (d.p) { const p = terre.points.find((x) => x.id === d.p); map.easeTo({ center: p.coord, zoom: 17 }); fichePoint(p); }
       if (d.l) { const l = terre.lignes.find((x) => x.id === d.l); zoomSur(l.coords); ficheLigne(l); }

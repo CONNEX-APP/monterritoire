@@ -5,6 +5,16 @@
    Résultat = potentiel d'habitat, pas une garantie de présence. */
 
 const ANA = { actif: null, cache: {}, choixDepart: null };
+// un territoire peut être un contour dessiné, un lot, ou toute la terre (plusieurs lots)
+function polysDe(z) { return z.polys && z.polys.length ? z.polys : [ferme(z.coords)]; }
+function terreCommeTerritoire() {
+  if (!rings.length) return null;
+  return { id: 'terre-' + terreId, nom: terre.nom || 'Ma terre', coords: rings[0].ll, polys: rings.map((r) => r.ll), estTerre: true };
+}
+function territoireDuLot(lot) {
+  const r = rings.filter((x) => x.lot === lot); if (r.length) return { id: 'lot-' + lot, nom: 'Lot ' + lot, coords: r[0].ll, polys: r.map((x) => x.ll), estTerre: true };
+  return null;
+}
 const AN_MOD = 'Analyse de chasse';
 const ANNEE = new Date().getFullYear();
 const ORIG_OUVERTURE = /^(CT|CPR|CPRS|CRS|CRB|CBA|CBT|CPT|CHT|BR|BRD|ES|ESI|CEF|CDV|CPH|CS|RPS|DLD)$/;
@@ -162,9 +172,9 @@ async function analyserTerritoire(z) {
   if (!navigator.onLine) { const old = store.get('analyse.' + z.id); if (old) { afficherAnalyse(old); toast('Hors ligne : dernière analyse affichée.'); } else toast('L\'analyse a besoin du réseau la première fois.'); return; }
   if (!exiger('analyse', 'Analyser ton territoire de chasse')) return;
   fermerFiche(); fermerSheet();
-  const zc = ferme(z.coords), lons = zc.map((p) => p[0]), lats = zc.map((p) => p[1]);
+  const P = polysDe(z), zc = P.reduce((m, r) => (areaM2(r) > areaM2(m) ? r : m)), tous = P.flat(), lons = tous.map((p) => p[0]), lats = tous.map((p) => p[1]);
   const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2, mLat = 111320, mLon = 111320 * Math.cos(lat0 * Math.PI / 180);
-  const air = areaM2(zc) / 10000, cell = air > 1500 ? 40 : air > 400 ? 30 : 20, buf = 250;
+  const air = P.reduce((s, r) => s + areaM2(r), 0) / 10000, cell = air > 1500 ? 40 : air > 400 ? 30 : 20, buf = 250;
   const G = { w: Math.min(...lons) - buf / mLon, e: Math.max(...lons) + buf / mLon, s: Math.min(...lats) - buf / mLat, n: Math.max(...lats) + buf / mLat, cell };
   // inclure le point de départ (stationnement) s'il est proche
   const dep = departAnalyse(z); if (dep && dist(dep.ll, centre(zc)) < 6000) { G.w = Math.min(G.w, dep.ll[0] - 60 / mLon); G.e = Math.max(G.e, dep.ll[0] + 60 / mLon); G.s = Math.min(G.s, dep.ll[1] - 60 / mLat); G.n = Math.max(G.n, dep.ll[1] + 60 / mLat); }
@@ -189,7 +199,7 @@ async function analyserTerritoire(z) {
 function departAnalyse(z) {
   const choisi = store.get('depart.analyse.' + z.id); if (choisi) return { ll: choisi, nom: 'Mon départ' };
   const st = terre.points.filter((p) => p.type === 'stationnement');
-  const c = centre(ferme(z.coords));
+  const c = centre(polysDe(z)[0]);
   if (st.length) { const p = st.sort((a, b) => dist(a.coord, c) - dist(b.coord, c))[0]; return { ll: p.coord, nom: p.nom || 'Stationnement' }; }
   if (pos && dist(pos, c) < 6000) return { ll: pos.slice(), nom: 'Ta position' };
   return null;
@@ -222,9 +232,9 @@ function calculer(z, G, D, relief, vent, dep) {
   // pente (relief)
   const pente = new Float32Array(N);
   if (relief) for (let j = 1; j < G.ny - 1; j++) for (let i = 1; i < G.nx - 1; i++) { const c = j * G.nx + i, dx = (relief[c + 1] - relief[c - 1]) / (2 * G.cell), dy = (relief[c + G.nx] - relief[c - G.nx]) / (2 * G.cell); if (!isNaN(dx) && !isNaN(dy)) pente[c] = Math.hypot(dx, dy) * 100; }
-  const S = new Float32Array(N), dedans = new Uint8Array(N), zc = ferme(z.coords);
+  const S = new Float32Array(N), dedans = new Uint8Array(N), PZ = polysDe(z);
   for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) {
-    const c = j * G.nx + i, [x, y] = G.ll(i, j); dedans[c] = dansPoly(x, y, [zc]) ? 1 : 0;
+    const c = j * G.nx + i, [x, y] = G.ll(i, j); dedans[c] = PZ.some((r) => dansPoly(x, y, [r])) ? 1 : 0;
     if (eau[c] >= 1) { S[c] = 0; continue; }
     const E = Math.min(1, 4 * F[c] * C[c]), pen = pente[c] > 30 ? 0.6 : pente[c] > 20 ? 0.85 : 1;
     S[c] = (0.35 * F[c] + 0.30 * E + 0.15 * C[c] + 0.15 * W[c] + 0.05) * pen * (1 - 0.35 * H[c]);
@@ -471,6 +481,6 @@ function fermerAttente() { const el = $('attente'); if (el) el.hidden = true; }
 
 function departChoisi(ll) { // appelé par la carte quand on place son départ
   const id = ANA.choixDepart; ANA.choixDepart = null;
-  const z = terre.zones.find((x) => x.id === id); if (!z) return;
+  const z = terre.zones.find((x) => x.id === id) || (id === 'terre-' + terreId ? terreCommeTerritoire() : id.startsWith('lot-') ? territoireDuLot(id.slice(4)) : null); if (!z) return;
   store.set('depart.analyse.' + id, ll); analyserTerritoire(z);
 }
