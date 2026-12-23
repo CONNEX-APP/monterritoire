@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.1.6-essai';
+const APP_VERSION = '0.1.7-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -631,6 +631,8 @@ function toggleSuivi() {
 function fermerFiche() { $('fiche').hidden = true; }
 function fiche(html, actions) {
   const el = $('fiche'); el.innerHTML = html + '<div class="row" id="fiche-act"></div>'; el.hidden = false;
+  // au-dessus de la barre d'outils (choix des lots, dessin) si elle est affichée
+  const ob = $('outil'); el.style.bottom = ob.hidden ? '' : 'calc(var(--safe-b) + ' + (66 + ob.offsetHeight + 8) + 'px)';
   const row = el.querySelector('#fiche-act');
   (actions || []).concat([['FERMER', fermerFiche, 'ghost']]).forEach(([t, fn, cls]) => {
     const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = t; b.onclick = fn; row.appendChild(b);
