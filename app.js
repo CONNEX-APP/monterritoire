@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.8.2-essai';
+const APP_VERSION = '0.9.0-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -75,6 +75,8 @@ const POINTS = {
   pistes: { nom: 'Pistes', i: IMG('pistes'), g: 'signes' },
   coulee: { nom: 'Coulée / passage', i: IMG('coulee'), g: 'signes' },
   ravage: { nom: 'Ravage / couche', i: IMG('ravage'), g: 'signes' },
+  crottes: { nom: 'Crottes / excréments', i: IMG('pistes'), g: 'signes' },
+  broutage: { nom: 'Broutage / ébranchement', i: IMG('frotture'), g: 'signes' },
   sang: { nom: 'Piste de sang', i: IMG('sang'), g: 'signes' },
   abattage: { nom: "Site d'abattage", i: IMG('abattage'), g: 'signes' },
   chevreuil: { nom: 'Chevreuil vu', i: IMG('chevreuil'), g: 'gibier' },
@@ -291,7 +293,7 @@ function versLigne(kind, o) {
 }
 // ligne « elements » → élément local
 function deLigne(r) {
-  const p = r.props || {}, base = { id: r.id, nom: r.nom || '', note: p.note || '', maj: r.updated_at, auteur: r.cree_par, sec: r.secteurs || [] };
+  const p = r.props || {}, base = { id: r.id, nom: r.nom || '', note: p.note || '', maj: r.updated_at, cree: r.created_at, auteur: r.cree_par, sec: r.secteurs || [] };
   if (r.type === 'point') return ['points', Object.assign(base, { type: r.categorie, coord: r.geom, vis: p.vis || 'tous', coin: p.coin, recaler: !!p.recaler })];
   if (r.type === 'zone') return ['zones', Object.assign(base, { essence: r.categorie, coords: r.geom }, r.categorie === 'territoire' ? { partage: !!p.partage, contact: p.contact || null, especes: p.especes || [], lot: p.lot || undefined } : {})];
   return ['lignes', Object.assign(base, { type: r.categorie, coords: r.geom }, r.categorie === 'route' ? { reperes: p.reperes || [], depart: p.depart || '', arrivee: p.arrivee || '' } : {})];
@@ -1133,7 +1135,7 @@ function ficheZone(z, lot) {
 }
 const txtEsp = (l) => (l || []).map((k) => (ESPECES[k] || { nom: k }).nom).join(' · ');
 function ficheTerr(z) {
-  const act = [[(aAnalyse() ? '' : '🔒 ') + 'ANALYSER (ORIGNAL)', () => analyserTerritoire(z)]];
+  const act = [[(aAnalyse() ? '' : '🔒 ') + 'ANALYSER (ORIGNAL)', () => choisirModeChasse(z)]];
   if (store.get('analyse.' + z.id)) act.push(['DERNIÈRE ANALYSE', () => afficherAnalyse(store.get('analyse.' + z.id)), 'ghost']);
   if (peutModifier()) act.push(['MODIFIER', () => formTerr(z), 'ghost']);
   fiche('<h3><span class="h-ic">' + ICO.terr + '</span>' + esc(z.nom || 'Territoire de chasse') + '</h3><p class="muted small">Territoire de chasse · ' + fmtHa(areaM2(ferme(z.coords))) + (z.partage ? ' · <b style="color:#A8B67E">PARTAGÉ</b>' : ' · privé') + '</p>' + (z.especes && z.especes.length ? '<p class="small"><b>Espèces :</b> ' + esc(txtEsp(z.especes)) + '</p>' : '') + (z.note ? '<p>' + esc(z.note) + '</p>' : ''), act);
@@ -1855,7 +1857,7 @@ function formPoint(p) {
   bind('f-x', fermerSheet);
   bind('f-del', () => { if (confirm('Supprimer ce point ?')) { supprimer('points', p.id); majRecalage(); saveTerre(); fermerSheet(); fermerFiche(); } });
   bind('f-ok', () => {
-    const o = neuf ? { id: uid(), coord: p.coord } : terre.points.find((x) => x.id === p.id);
+    const o = neuf ? { id: uid(), coord: p.coord, cree: nowIso() } : terre.points.find((x) => x.id === p.id);
     o.type = $('f-type').value; o.nom = $('f-nom').value.trim(); o.note = $('f-note').value.trim(); o.vis = $('f-vis').value; o.maj = nowIso(); o.auteur = o.auteur || moi();
     if (o.type === 'repere' && cp && cp.d < 40) { o.coin = cp.p; o.recaler = !!($('f-recal') && $('f-recal').checked); } else { delete o.coin; o.recaler = false; }
     if (neuf) terre.points.push(o);
