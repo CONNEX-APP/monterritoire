@@ -85,6 +85,35 @@ async function reliefGrille(G) {
   return el;
 }
 
+/* ---------- 3b. Eau et milieux humides (OpenStreetMap, Overpass, ODbL) ---------- */
+async function eauOsm(G) {
+  const bb = [G.s, G.w, G.n, G.e].map((v) => v.toFixed(5)).join(',');
+  const q = '[out:json][timeout:20];(way["natural"="water"](' + bb + ');relation["natural"="water"](' + bb + ');way["waterway"="riverbank"](' + bb + ');way["natural"="wetland"](' + bb + ');relation["natural"="wetland"](' + bb + ');way["waterway"~"river|stream"](' + bb + '););out geom;';
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 22000);
+  try {
+    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
+    const j = await r.json(), feats = [];
+    const ll = (g) => g.map((p) => [p.lon, p.lat]);
+    const coller = (lignes) => { // relie les morceaux de contour d'une relation en anneaux fermés
+      const anneaux = [], reste = lignes.map((l) => l.slice());
+      while (reste.length) { let a = reste.shift(); let change = true;
+        while (change && (a[0][0] !== a[a.length - 1][0] || a[0][1] !== a[a.length - 1][1])) { change = false;
+          for (let k = 0; k < reste.length; k++) { const b = reste[k], f = a[a.length - 1];
+            if (b[0][0] === f[0] && b[0][1] === f[1]) { a = a.concat(b.slice(1)); reste.splice(k, 1); change = true; break; }
+            if (b[b.length - 1][0] === f[0] && b[b.length - 1][1] === f[1]) { a = a.concat(b.reverse().slice(1)); reste.splice(k, 1); change = true; break; } } }
+        if (a.length >= 4) anneaux.push(a); }
+      return anneaux; };
+    (j.elements || []).forEach((e) => {
+      const humide = e.tags && e.tags.natural === 'wetland', riviere = e.tags && /river|stream/.test(e.tags.waterway || '') && e.type === 'way' && e.tags.waterway !== 'riverbank';
+      const props = { co_ter: humide ? 'DH' : 'EAU' };
+      if (riviere && e.geometry) { feats.push({ type: 'Feature', properties: { riviere: e.tags.waterway }, geometry: { type: 'LineString', coordinates: ll(e.geometry) } }); return; }
+      if (e.type === 'way' && e.geometry && e.geometry.length >= 4) feats.push({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [ll(e.geometry)] } });
+      if (e.type === 'relation' && e.members) coller(e.members.filter((m) => m.role === 'outer' && m.geometry).map((m) => ll(m.geometry))).forEach((a) => feats.push({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [a] } }));
+    });
+    return feats;
+  } catch (e) { return []; } finally { clearTimeout(t); }
+}
+
 /* ---------- 4. Vent (Open-Meteo) ---------- */
 async function ventPrevu(ll) {
   try {
@@ -146,11 +175,12 @@ async function analyserTerritoire(z) {
   attente('Analyse du territoire…', 'Carte écoforestière, relief et vent');
   try {
     const cle = [G.w, G.s, G.e, G.n].map((v) => v.toFixed(4)).join(','), c0 = ANA.cache[z.id];
-    const [rep, relief, vent] = await Promise.all([
+    const [rep, relief, vent, osm] = await Promise.all([
       c0 && c0.cle === cle ? { data: c0.data } : sb.functions.invoke('ecofor', { body: { bbox: [G.w, G.s, G.e, G.n] } }),
-      c0 && c0.cle === cle ? c0.relief : reliefGrille(G), ventPrevu(centre(zc))]);
+      c0 && c0.cle === cle ? c0.relief : reliefGrille(G), ventPrevu(centre(zc)), c0 && c0.cle === cle ? c0.osm : eauOsm(G)]);
     if (rep.error || !rep.data || rep.data.error) throw new Error((rep.data && rep.data.error) || (rep.error && rep.error.message) || 'Service indisponible');
-    ANA.cache[z.id] = { cle, data: rep.data, relief };
+    ANA.cache[z.id] = { cle, data: rep.data, relief, osm };
+    rep.data.osm = osm;
     const res = calculer(z, G, rep.data, relief, vent, dep);
     store.set('analyse.' + z.id, res);
     fermerAttente(); afficherAnalyse(res);
@@ -173,7 +203,7 @@ function calculer(z, G, D, relief, vent, dep) {
       const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]);
       const [i0, j1] = G.ij([Math.min(...xs), Math.min(...ys)]), [i1, j0] = G.ij([Math.max(...xs), Math.max(...ys)]);
       for (let j = Math.max(0, j0); j <= Math.min(G.ny - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(G.nx - 1, i1); i++) {
-        const c = j * G.nx + i; if (prio < 2 && info[c] >= 0 && sources[info[c]].prio > prio) continue;
+        const c = j * G.nx + i; if (prio < 3 && info[c] >= 0 && sources[info[c]].prio > prio) continue;
         const [x, y] = G.ll(i, j); if (!dansPoly(x, y, rings)) continue;
         nour[c] = n.nour; abri[c] = n.abri; eau[c] = Math.max(eau[c], n.eau); hum[c] = n.humain; info[c] = k; n.prio = prio;
       }
@@ -182,6 +212,8 @@ function calculer(z, G, D, relief, vent, dep) {
   appliquer(D.peuplements.features, notePeuplement, 0);
   appliquer(D.interventions.features, (p) => { const n = notePeuplement(Object.assign({ type_couv: 'M' }, p)); return n && p.origine && ORIG_OUVERTURE.test(p.origine) ? n : null; }, 1);
   appliquer(D.nonforestier.features, noteNonFor, 2);
+  appliquer((D.osm || []).filter((f) => f.geometry.type === 'Polygon'), noteNonFor, 3);
+  (D.osm || []).filter((f) => f.geometry.type === 'LineString').forEach((f) => { const l = f.geometry.coordinates; l.forEach((p, k) => { if (!k) return; const a = l[k - 1], n = Math.ceil(dist(a, p) / (G.cell / 2)) || 1; for (let t = 0; t <= n; t++) { const [i, j] = G.ij([a[0] + (p[0] - a[0]) * t / n, a[1] + (p[1] - a[1]) * t / n]); if (i >= 0 && j >= 0 && i < G.nx && j < G.ny) eau[j * G.nx + i] = Math.max(eau[j * G.nx + i], f.properties.riviere === 'river' ? 1 : 0.8); } }); });
   for (let c = 0; c < N; c++) if (info[c] >= 0) connu++;
   // ruisseaux et lacs tracés par l'utilisateur
   terre.lignes.filter((l) => l.type === 'ruisseau').forEach((l) => l.coords.forEach((p, k) => { if (!k) return; const a = l.coords[k - 1], n = Math.ceil(dist(a, p) / (G.cell / 2)); for (let t = 0; t <= n; t++) { const [i, j] = G.ij([a[0] + (p[0] - a[0]) * t / n, a[1] + (p[1] - a[1]) * t / n]); if (i >= 0 && j >= 0 && i < G.nx && j < G.ny) eau[j * G.nx + i] = Math.max(eau[j * G.nx + i], 0.8); } }));
@@ -239,18 +271,29 @@ function calculer(z, G, D, relief, vent, dep) {
   }).filter(Boolean).sort((a, b) => b.note - a.note);
   // promenade (chasse à l'approche) : on longe les zones chaudes en marchant contre le vent, puis on revient par les chemins
   res.promenade = null;
-  if (dep && spots.length && vent) {
+  if (spots.length && vent) {
     const pl = vent.journee && vent.journee.plages[0], de = pl ? pl.de : vent.de, rad = de * Math.PI / 180;
-    const axe = (ll) => (ll[0] - dep.ll[0]) * Math.sin(rad) * Math.cos(ll[1] * Math.PI / 180) + (ll[1] - dep.ll[1]) * Math.cos(rad); // vers d'où vient le vent
+    const base = dep ? dep.ll : G.ll(spots[0].i, spots[0].j);
+    const axe = (ll) => (ll[0] - base[0]) * Math.sin(rad) * Math.cos(ll[1] * Math.PI / 180) + (ll[1] - base[1]) * Math.cos(rad); // vers d'où vient le vent
     const bords = spots.map((s2) => { const ll = G.ll(s2.i, s2.j), b = (de + 180) % 360, r2 = b * Math.PI / 180, dm = 90; return [ll[0] + dm * Math.sin(r2) / (111320 * Math.cos(ll[1] * Math.PI / 180)), ll[1] + dm * Math.cos(r2) / 111320]; });
-    // garder les zones les plus proches du départ (boucle d'environ 4 km max)
-    let choix = bords.map((ll, k) => ({ ll, k, d: dist(dep.ll, ll) })).sort((a, b) => a.d - b.d).slice(0, 3);
-    while (choix.length > 1 && 2.6 * choix[choix.length - 1].d > 4000) choix.pop();
+    // zones les plus proches (boucle d'environ 4 km max), visitées en marchant contre le vent
+    let choix = bords.map((ll, k) => ({ ll, k, d: dist(base, ll) })).sort((a, b) => a.d - b.d).slice(0, 3);
+    while (choix.length > 1 && 2.6 * dist(choix[0].ll, choix[choix.length - 1].ll) > 4000) choix.pop();
     const ordre = choix.sort((a, b) => axe(a.ll) - axe(b.ll));
-    const etapes = [dep.ll].concat(ordre.map((o) => o.ll)), pts = [];
-    for (let k = 1; k < etapes.length; k++) { const t = trajetGrille(G, etapes[k - 1], etapes[k], Sl, eau, chemins, [], de, 1.5); if (t) pts.push(...(pts.length ? t.slice(1) : t)); }
-    const retour = trajetGrille(G, etapes[etapes.length - 1], dep.ll, Sl, eau, chemins, zonesLL, de);
-    if (pts.length && retour) res.promenade = { aller: pts, retour, ordre: ordre.map((o) => o.k + 1), de, longueur: lenM(pts) + lenM(retour) };
+    // point de départ de la promenade : sur un chemin (on s'y stationne), le plus près de la première zone
+    let debut = null, surChemin = false, best = Infinity;
+    for (let c = 0; c < chemins.length; c++) {
+      if (!chemins[c] || eau[c] >= 1) continue;
+      const ll = G.ll(c % G.nx, (c / G.nx) | 0), sc = dist(ll, ordre[0].ll) + (dep ? 0.3 * dist(ll, dep.ll) : 0);
+      if (sc < best && dist(ll, ordre[0].ll) > 120) { best = sc; debut = ll; }
+    }
+    if (debut) surChemin = true; else if (dep) debut = dep.ll;
+    if (debut) {
+      const etapes = [debut].concat(ordre.map((o) => o.ll)), pts = [];
+      for (let k = 1; k < etapes.length; k++) { const t = trajetGrille(G, etapes[k - 1], etapes[k], Sl, eau, chemins, [], de, 1.5); if (t) pts.push(...(pts.length ? t.slice(1) : t)); }
+      const retour = trajetGrille(G, etapes[etapes.length - 1], debut, Sl, eau, chemins, zonesLL, de);
+      if (pts.length && retour) res.promenade = { debut, surChemin, aller: pts, retour, ordre: ordre.map((o) => o.k + 1), de, longueur: lenM(pts) + lenM(retour) };
+    }
   }
   return res;
 }
@@ -267,7 +310,7 @@ function trajetGrille(G, A, B, S, eau, chemins, spots, ventDe, chaud = 6) { // A
   const N = G.nx * G.ny, cout = new Float32Array(N);
   for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) {
     const c = j * G.nx + i, ll = G.ll(i, j); let k = chemins[c] ? 0.35 : 1;
-    if (eau[c] >= 1) k += 12; else if (eau[c] >= 0.6) k += 2;
+    if (eau[c] >= 1) k = 400; else if (eau[c] >= 0.6) k += 2.5;
     if (S[c] >= 0.5) k += chaud * S[c];
     for (const s of spots) { const d = dist(s, ll); if (d < 350) { const b = bearing(s, ll), diff = Math.abs(((b - ventDe + 540) % 360) - 180); if (diff < 70) k += 5 * (1 - d / 350); } }
     cout[c] = k;
@@ -288,8 +331,10 @@ function trajetGrille(G, A, B, S, eau, chemins, spots, ventDe, chaud = 6) { // A
   }
   if (prev[cible] < 0 && cible !== s0) return null;
   const pts = []; for (let c = cible; c >= 0; c = prev[c]) pts.unshift(G.ll(c % G.nx, (c / G.nx) | 0));
-  // simplifier : garder un point aux ~3 cellules et aux changements de direction
-  const out = [A]; for (let k = 2; k < pts.length - 1; k += 3) out.push(pts[k]); out.push(B);
+  //   // simplifier sans couper de coin : on garde seulement les changements de direction
+  const out = [A];
+  for (let k = 1; k < pts.length - 1; k++) { const a = pts[k - 1], b = pts[k], c = pts[k + 1]; if (Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) > 1e-12) out.push(b); }
+  out.push(B);
   return out;
 }
 function imageChaleur(S, dedans, G) {
@@ -311,11 +356,11 @@ function afficherAnalyse(res) {
   fiche('<h3><span class="h-ic">' + ICO.terr + '</span>ANALYSE ORIGNAL · ' + esc(res.nom) + '</h3>' +
     '<div class="legende-chaleur"><span>faible</span><i></i><span>zone chaude</span></div>' +
     (v ? '<p class="small"><b>Vent prévu</b> ' + esc(v.quand) + ' : du ' + dir8(v.de) + ' (' + Math.round(v.de) + '°), ' + v.kmh + ' km/h. Les postes sont placés sous le vent des zones.</p>' : '<p class="small muted">Vent indisponible : postes et trajets non calculés.</p>') +
-    (res.depart ? '<p class="small">Trajets depuis « ' + esc(res.depart.nom) + ' ».</p>' : '<p class="small" style="color:#E8893A">Place ton point de départ (où tu stationnes) pour obtenir les trajets.</p>') +
+    (res.depart ? '<p class="small">Trajets depuis « ' + esc(res.depart.nom) + ' » : <span style="color:#B6F23A">pointillé vert</span> = chemin vers chaque poste (P1, P2…), <span style="color:#3FE0FF">bleu</span> = promenade de chasse, blanc = trajet vers une de tes caches.</p>' : '<p class="small" style="color:#E8893A">Place ton point de départ (où tu stationnes) pour obtenir les trajets.</p>') +
     '<div class="ana-liste">' + (res.spots.length ? res.spots.map((s) => '<div class="item" data-n="' + s.n + '"><span class="ana-no">' + s.n + '</span><div class="t"><b>Zone chaude ' + s.n + ' · ' + s.note + '/100</b><span>' + esc(s.raisons.slice(0, 2).join(' · ')) + '</span></div></div>').join('') : '<p class="muted small">Aucune zone forte dans ce territoire.</p>') + '</div>' +
     blocCaches(res) + blocPromenade(res) +
     (res.couvert < 0.6 ? '<p class="small" style="color:#E8893A">Données forestières incomplètes pour ' + Math.round((1 - res.couvert) * 100) + ' % du secteur : résultat moins fiable.</p>' : '') +
-    '<p class="small muted">Potentiel d\'habitat calculé avec la carte écoforestière du MRNF (CC-BY 4.0), le relief et la météo. Ce n\'est pas une garantie de présence. Analyse du ' + new Date(res.date).toLocaleDateString('fr-CA') + '.</p>',
+    '<p class="small muted">Potentiel d\'habitat calculé avec la carte écoforestière du MRNF (CC-BY 4.0), l\'eau d\'OpenStreetMap (ODbL), le relief et la météo. Ce n\'est pas une garantie de présence. Analyse du ' + new Date(res.date).toLocaleDateString('fr-CA') + '.</p>',
     [[res.depart ? 'CHANGER MON DÉPART' : 'PLACER MON DÉPART', () => { ANA.choixDepart = res.id; fermerFiche(); toast('Touche la carte à l\'endroit où tu stationnes (camion, VTT).', 5000); }], ['EFFACER', () => { effacerAnalyse(); fermerFiche(); }, 'ghost']]);
   $('fiche').querySelectorAll('.ana-liste .item').forEach((it) => { it.onclick = () => ficheSpot(res, res.spots[+it.dataset.n - 1]); });
   $('fiche').querySelectorAll('.ana-cache').forEach((it) => { it.onclick = () => ficheCache(res, res.caches[+it.dataset.k]); });
@@ -333,10 +378,22 @@ function blocPromenade(res) {
     (j.plages.length ? '<div class="ana-heures">' + j.plages.map((p, k) => '<div class="' + (k === 0 ? 'top' : '') + '"><b>' + p.debut + ' h – ' + p.fin + ' h</b><span>' + p.note + '/100 · vent ' + dir8(p.de) + ' ' + p.vent + ' km/h · ' + p.temp + ' °C</span></div>').join('') + '</div>' : '<p class="small muted">Aucune bonne plage (vent fort, pluie ou chaleur).</p>') +
     '<div class="ana-barres">' + j.heures.map((x) => '<i title="' + x.h + ' h" style="height:' + Math.max(6, x.note) + '%;background:' + (x.note >= 60 ? '#E8893A' : '#3A3F31') + '"><span>' + x.h + '</span></i>').join('') + '</div>';
   if (res.promenade) h += '<button class="btn" id="ana-prom" style="width:100%;margin-top:8px">PROMENADE DE CHASSE · ' + fmtM(res.promenade.longueur) + '</button>';
-  else if (!res.depart) h += '<p class="small muted">Place ton départ pour obtenir la promenade de chasse.</p>';
+
   return h;
 }
-function montrerTrajet(t, couleur) { const src = map.getSource('ana-sel'); if (src) src.setData(fc(t ? [{ type: 'Feature', properties: { c: couleur || '#FFFFFF' }, geometry: { type: 'LineString', coordinates: t } }] : [])); }
+function montrerTrajet(t, couleur, debut) {
+  const src = map.getSource('ana-sel'); if (!src) return;
+  const f = t ? [{ type: 'Feature', properties: { c: couleur || '#FFFFFF' }, geometry: { type: 'LineString', coordinates: t } }] : [];
+  if (t) f.push({ type: 'Feature', properties: { k: 'D', c: couleur || '#FFFFFF' }, geometry: { type: 'Point', coordinates: debut || t[0] } });
+  src.setData(fc(f));
+}
+function imageFleche() { // petite flèche pour indiquer le sens de marche
+  if (map.hasImage('fleche-sens')) return;
+  const n = 48, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d');
+  x.fillStyle = '#FFFFFF'; x.strokeStyle = '#000'; x.lineWidth = 4; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(n * 0.2, n * 0.18); x.lineTo(n * 0.85, n * 0.5); x.lineTo(n * 0.2, n * 0.82); x.lineTo(n * 0.38, n * 0.5); x.closePath(); x.stroke(); x.fill();
+  map.addImage('fleche-sens', x.getImageData(0, 0, n, n), { pixelRatio: 2 });
+}
 function ficheCache(res, c) {
   map.easeTo({ center: c.ll, zoom: Math.max(map.getZoom(), 15.5) }); montrerTrajet(c.trajet, '#FFFFFF');
   const v = res.vent, act = [];
@@ -350,12 +407,13 @@ function ficheCache(res, c) {
 }
 function fichePromenade(res) {
   const p = res.promenade, j = res.vent && res.vent.journee, pl = j && j.plages[0];
-  map.easeTo({ center: res.depart.ll }); montrerTrajet(p.aller.concat(p.retour.slice(1)), '#3FE0FF');
+  map.easeTo({ center: p.debut, zoom: Math.max(map.getZoom(), 14.5) }); montrerTrajet(p.aller.concat(p.retour.slice(1)), '#3FE0FF', p.debut);
   fiche('<h3>PROMENADE DE CHASSE · ' + fmtM(p.longueur) + '</h3>' +
     '<p class="small">' + (pl ? '<b>Meilleur moment : ' + pl.debut + ' h – ' + pl.fin + ' h</b> (vent du ' + dir8(p.de) + ', ' + pl.vent + ' km/h). ' : '') +
-    'Le trajet (en bleu) part de « ' + esc(res.depart.nom) + ' », longe les zones chaudes ' + p.ordre.join(', ') + ' en marchant <b>contre le vent</b>, puis revient par le chemin le plus facile.</p>' +
+    'La boucle (en bleu, les flèches montrent le sens) part du point <b>D</b>' + (p.surChemin ? ', <b>sur le chemin</b> : stationne-toi là' : ' (« ' + esc(res.depart ? res.depart.nom : 'départ') + ' »)') + ', longe les zones chaudes ' + p.ordre.join(', ') + ' en marchant <b>contre le vent</b>, puis revient par le chemin le plus facile.</p>' +
     '<ul class="ana-r"><li>Avance lentement : quelques pas, puis arrête et écoute.</li><li>Reste en bordure des zones chaudes, sans les traverser.</li><li>Si le vent tourne, refais l\'analyse.</li></ul>',
-    [['SUIVRE LA PROMENADE', () => { allerVersPoint(p.aller[p.aller.length - 1], 'Promenade (fin de l\'aller)', 'Promenade'); if (ptCible) { ptCible.routeFixe = p.aller; majLigne(); } }],
+    [['ALLER AU DÉBUT (D)', () => { allerVersPoint(p.debut, 'Début de la promenade', 'Promenade'); }],
+     ['SUIVRE LA PROMENADE', () => { allerVersPoint(p.aller[p.aller.length - 1], 'Promenade (fin de l\'aller)', 'Promenade'); if (ptCible) { ptCible.routeFixe = p.aller; majLigne(); } }],
      ['RETOUR', () => { montrerTrajet(null); afficherAnalyse(res); }, 'ghost']]);
 }
 function ficheSpot(res, s) {
@@ -379,19 +437,24 @@ function ajouterCouchesAnalyse() {
   map.addSource('ana-tr', { type: 'geojson', data: tr });
   map.addLayer({ id: 'ana-tr', type: 'line', source: 'ana-tr', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#B6F23A', 'line-width': 3, 'line-dasharray': [2, 1.5] } });
   map.addSource('ana-sel', { type: 'geojson', data: fc([]) });
-  map.addLayer({ id: 'ana-sel', type: 'line', source: 'ana-sel', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 4.5, 'line-opacity': 0.95 } });
+  map.addLayer({ id: 'ana-sel', type: 'line', source: 'ana-sel', filter: ['==', '$type', 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 4.5, 'line-opacity': 0.95 } });
+  imageFleche();
+  map.addLayer({ id: 'ana-sel-f', type: 'symbol', source: 'ana-sel', filter: ['==', '$type', 'LineString'], layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'fleche-sens', 'icon-size': 0.9, 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true } });
+  map.addLayer({ id: 'ana-sel-d', type: 'circle', source: 'ana-sel', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 12, 'circle-color': '#0E100C', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'ana-sel-dt', type: 'symbol', source: 'ana-sel', filter: ['==', '$type', 'Point'], layout: { 'text-field': 'D', 'text-font': [FONT], 'text-size': 13, 'text-allow-overlap': true }, paint: { 'text-color': ['get', 'c'] } });
   map.addSource('ana-pts', { type: 'geojson', data: pts });
   map.addLayer({ id: 'ana-pts', type: 'circle', source: 'ana-pts', paint: { 'circle-radius': ['case', ['==', ['get', 'k'], 'spot'], 13, 9], 'circle-color': ['case', ['==', ['get', 'k'], 'spot'], '#C81414', '#0E100C'], 'circle-stroke-color': ['case', ['==', ['get', 'k'], 'spot'], '#FFE14D', '#B6F23A'], 'circle-stroke-width': 2.5 } });
   map.addLayer({ id: 'ana-pts-t', type: 'symbol', source: 'ana-pts', layout: { 'text-field': ['get', 't'], 'text-font': [FONT], 'text-size': ['case', ['==', ['get', 'k'], 'spot'], 14, 10], 'text-allow-overlap': true }, paint: { 'text-color': ['case', ['==', ['get', 'k'], 'spot'], '#FFFFFF', '#B6F23A'] } });
   if (!ajouterCouchesAnalyse.lie) {
     ajouterCouchesAnalyse.lie = true;
     map.on('styledata', () => { if (ANA.actif && map.isStyleLoaded() && !map.getSource('ana-img')) ajouterCouchesAnalyse(); });
+    map.on('styleimagemissing', (e) => { if (e.id === 'fleche-sens') imageFleche(); });
     map.on('click', 'ana-pts', (e) => { const f = e.features[0]; if (!ANA.actif || !$('ligne').hidden) return; const n = parseInt(String(f.properties.t).replace('P', ''), 10); const s = ANA.actif.spots[n - 1]; if (s) { e.originalEvent && e.originalEvent.stopPropagation(); setTimeout(() => ficheSpot(ANA.actif, s), 0); } });
   }
 }
 function effacerAnalyse() {
   ANA.actif = null;
-  ['ana-pts-t', 'ana-pts', 'ana-sel', 'ana-tr', 'ana-img'].forEach((l) => { if (map.getLayer(l)) map.removeLayer(l); });
+  ['ana-pts-t', 'ana-pts', 'ana-sel-dt', 'ana-sel-d', 'ana-sel-f', 'ana-sel', 'ana-tr', 'ana-img'].forEach((l) => { if (map.getLayer(l)) map.removeLayer(l); });
   ['ana-pts', 'ana-sel', 'ana-tr', 'ana-img'].forEach((s) => { if (map.getSource(s)) map.removeSource(s); });
 }
 function ecranModule(ok) {

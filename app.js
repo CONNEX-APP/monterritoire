@@ -3,7 +3,7 @@
    Comptes Google, plusieurs terres par compte, invités par courriel, synchro Supabase.
    Basée sur « La Terre à bois » (CONNEX-APP). */
 'use strict';
-const APP_VERSION = '0.4.1-essai';
+const APP_VERSION = '0.4.3-essai';
 
 /* Serveur : Supabase (projet « monterritoire », Canada). La clé « publishable » est faite pour être publique :
    la sécurité vient des règles par ligne (RLS) côté serveur. */
@@ -243,11 +243,33 @@ const KINDS = { points: 'point', zones: 'zone', lignes: 'ligne' };
 /* Synchro : 1) on envoie ce qui a changé sur l'appareil (ajouts, modifs, suppressions),
    2) on relit la terre au complet sur le serveur. Hors ligne, les changements attendent le retour du réseau. */
 let syncEnCours = false, derniereSync = 0;
+function nettoyerDoublons(envoye) {
+  let change = false;
+  Object.keys(KINDS).forEach((coll) => {
+    const vus = new Map(), garde = [];
+    terre[coll].forEach((o) => {
+      if (vus.has(o.id)) { change = true; return; } // même identifiant deux fois
+      // même objet enregistré deux fois (même nom, même type, même forme) : on garde celui déjà envoyé
+      const sig = JSON.stringify([o.nom || '', o.essence || o.type || '', o.coords || o.coord]);
+      const autre = garde.find((x) => x._sig === sig);
+      if (autre) {
+        const aGarder = envoye[o.id] && !envoye[autre.id] ? o : autre, aJeter = aGarder === o ? autre : o;
+        if (envoye[aJeter.id]) terre.supprimes[aJeter.id] = nowIso();
+        garde.splice(garde.indexOf(autre), 1, aGarder); aGarder._sig = sig; change = true; return;
+      }
+      o._sig = sig; vus.set(o.id, 1); garde.push(o);
+    });
+    garde.forEach((o) => delete o._sig);
+    terre[coll] = garde;
+  });
+  if (change) saveTerre(false);
+}
 async function synchro(silencieux = true) {
   if (!user || !terreId || !navigator.onLine || syncEnCours) { refreshStatus(); return; }
   syncEnCours = true;
   try {
     const envoye = store.get('envoye', {});
+    nettoyerDoublons(envoye);
     // 1. envoi
     if (peutModifier()) {
       const rows = [];
@@ -1041,7 +1063,8 @@ function menuAjout() {
 }
 function menuListe() {
   const lots = terre.voisins.map((l) => '<div class="item" data-lot="' + esc(l) + '"><span class="sw" style="background:#FF9A4D"></span><div class="t"><b>Lot ' + esc(l) + '</b><span>Terre voisine</span></div></div>').join('') + terre.lots.map((l) => '<div class="item" data-lot="' + esc(l) + '"><span class="sw" style="background:#FFE14D"></span><div class="t"><b>' + esc(nomLot(l)) + '</b></div></div>').join('');
-  const zones = terre.zones.map((z) => { const e = ESSENCES[z.essence] || ESSENCES.autre;
+  const terrs = terre.zones.filter(estTerr).map((z) => '<div class="item" data-z="' + z.id + '"><span class="ic">' + ICO.terr + '</span><div class="t"><b>' + esc(z.nom || 'Territoire de chasse') + '</b><span>' + fmtHa(areaM2(ferme(z.coords))) + (z.partage ? ' · partagé' : '') + '</span></div></div>').join('');
+  const zones = terre.zones.filter((z) => !estTerr(z)).map((z) => { const e = ESSENCES[z.essence] || ESSENCES.autre;
     return '<div class="item" data-z="' + z.id + '"><span class="sw" style="background:' + e.c + '"></span><div class="t"><b>' + esc(z.nom || e.nom) + '</b><span>' + esc(e.nom) + ' · ' + fmtHa(areaM2(ferme(z.coords))) + '</span></div></div>'; }).join('');
   const pts = terre.points.filter(visible).map((p) => { const t = POINTS[p.type] || POINTS.autre;
     return '<div class="item" data-p="' + p.id + '"><span class="ic">' + t.i + '</span><div class="t"><b>' + esc(p.nom || t.nom) + '</b><span>' + esc(t.nom) + (pos ? ' · ' + fmtM(dist(pos, p.coord)) : '') + '</span></div></div>'; }).join('');
@@ -1052,6 +1075,7 @@ function menuListe() {
   const totLots = rings.length && terre.lots.length ? rings.reduce((s, r) => s + areaM2(r.ll), 0) : 0;
   sheet('<h2>LA TERRE</h2>' + (totLots ? '<p class="muted">Superficie des lots choisis : <b style="color:#FFE14D">' + fmtHa(totLots) + '</b></p>' : '') +
     '<h4>LOTS</h4>' + (lots || '<p class="muted small">Aucun lot choisi' + (owner ? ' — AJOUTER → Choisir nos lots.' : '.') + '</p>') +
+    (terrs ? '<h4>TERRITOIRES DE CHASSE</h4>' + terrs : '') +
     '<h4>ESSENCES</h4>' + (Object.keys(parEss).length ? '<p class="small">' + Object.entries(parEss).map(([k, a]) => '<span class="sw" style="display:inline-block;vertical-align:middle;background:' + (ESSENCES[k] || ESSENCES.autre).c + '"></span> ' + esc((ESSENCES[k] || ESSENCES.autre).nom) + ' : ' + fmtHa(a)).join('<br>') + '</p>' : '') + (zones || '<p class="muted small">Aucune zone.</p>') +
     '<h4>POINTS</h4>' + (pts || '<p class="muted small">Aucun point.</p>') +
     '<h4>LIGNES</h4>' + (lg || '<p class="muted small">Aucune ligne.</p>'));
